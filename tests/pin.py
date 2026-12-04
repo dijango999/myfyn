@@ -58,7 +58,7 @@ def main():
             A.reload(); A.wait_for_selector('#pw', timeout=15000); A.wait_for_timeout(1500)
             ok('after the wipe, restart shows master password only', not A.query_selector('#pinlock'))
             A.fill('#pw', PW); A.click('#go'); A.wait_for_selector('.hero', timeout=15000)
-            A.click('#refreshBtn'); A.wait_for_selector('[data-r="1"]'); A.click('[data-r="1"]'); A.wait_for_timeout(2500)
+            nav(A, 'settings'); A.click('#updateApp'); A.wait_for_selector('[data-r="1"]'); A.click('[data-r="1"]'); A.wait_for_timeout(2500)
             ok('update reloads the app (back to sign-in or unlock)', bool(A.query_selector('#pw') or A.query_selector('#signin') or A.query_selector('.splash')), A.url)
             real = [e for e in errors if 'Failed to load resource' not in e]
             ok('no script errors', not real, str(real[:3]))

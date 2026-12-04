@@ -12,6 +12,7 @@ import { install as installFinance } from './finance.js';
 import * as G from './gmail.js';
 import * as Comp from './companion.js';
 import * as SEC from './sections.js';
+import { install as installAI } from './ai.js';
 let GM_BACK = G.capture() || (() => { try { const b = sessionStorage.getItem('myfyn.back'); sessionStorage.removeItem('myfyn.back'); return b || ''; } catch { return ''; } })();   // returning from Google sign-in? remember to land on the inbox
 
 const DEFAULT_HINT = 'Check your Gmail for the email "MyFin Recovery Code".';
@@ -89,16 +90,33 @@ function ask({ title, text, ok = 'Continue', danger = false }) {
 // ------------------------------------------------------------------ chrome
 function setChrome(unlocked) {
   $('#tabs').hidden = !unlocked; $('#lockBtn').hidden = !unlocked; $('#eye').hidden = !unlocked;
+  $('#refreshBtn').setAttribute('aria-label', unlocked ? 'Refresh data' : 'Update app'); $('#refreshBtn').title = unlocked ? 'Get the latest data from OneDrive' : 'Update the app';
+  AI?.setVisible(unlocked);
   if (!unlocked) document.body.classList.remove('hide-amounts');
 }
 // Wide screens list every section in the sidebar (hidden on phones, where More holds them).
 $('#tabs').insertAdjacentHTML('beforeend', SEC.SECTIONS.map(([g, items]) => `<div class="side-h">${esc(g)}</div>${items.map(([k, label]) => `<button class="tab side" data-go="${k}">${SEC.ICONS[k]}<span>${esc(label)}</span></button>`).join('')}`).join(''));
 document.querySelectorAll('.tab').forEach((t) => t.addEventListener('click', () => show(t.dataset.go)));
 $('#lockBtn').addEventListener('click', () => { if (UI.quick) { UI.noQuick = true; V.lock(); } else autoLock(); });
-$('#refreshBtn').addEventListener('click', async () => {
+// Refresh = get the latest data from OneDrive (and today's rates). Updating the app itself is in Settings.
+// Before unlocking there is no data to refresh, so the same button offers the app update (in case a broken version
+// stops you unlocking).
+async function updateApp() {
   if (!await ask({ title: 'Update MyFin?', text: 'Loads the newest version of the app. You will sign in and unlock again.', ok: 'Update' })) return;
   if (V.isUnlocked() && V.hasUnsaved()) { try { await V.flush(); } catch { toast('Wait — changes are not saved yet.'); return; } }
   Q.updateApp();
+}
+$('#refreshBtn').addEventListener('click', async () => {
+  if (!V.isUnlocked()) return updateApp();
+  const b = $('#refreshBtn'); if (b.classList.contains('spin')) return;
+  b.classList.add('spin');
+  try {
+    await V.reload(); FIN.refreshRates();
+    let g = ''; if (G.connected()) { try { const n = await G.checkInto(V); g = n ? ` · ${n} new from Gmail` : ''; } catch (e) { g = ` · Gmail: ${e.message}`; } }
+    await show(UI.screen || 'home', UI.params || {}, { push: false }); toast(`Up to date${g}`);
+  }
+  catch (e) { toast(e.message || 'Could not refresh.'); }
+  finally { b.classList.remove('spin'); }
 });
 $('#eye').addEventListener('click', async () => {
   const on = !document.body.classList.contains('hide-amounts');
@@ -300,7 +318,8 @@ const SCREENS = {
       <div class="field"><label>Hide amounts when opening</label>${seg('hideAmounts', [['false', 'Show'], ['true', 'Hide']])}</div>
       <div class="field"><label>Lock after</label>${seg('lockMinutes', [['1', '1 min'], ['5', '5 min'], ['10', '10 min'], ['15', '15 min']])}</div>
     </div>
-    <p class="small" style="text-align:center">MyFin ${CONFIG.version} · phase 3</p>`;
+    <div class="card"><div class="gh"><span><b>App version</b><span class="small" style="display:block">MyFin ${CONFIG.version}</span></span><button class="btn sm" id="updateApp">Update app</button></div>
+      <p class="small" style="margin:8px 0 0">Loads the newest version of MyFin. Your data stays in OneDrive; you unlock again afterwards.</p></div>`;
   },
 };
 
@@ -389,6 +408,7 @@ const BIND = {
     view.querySelectorAll('[data-act]').forEach((b) => b.addEventListener('click', () => actions[b.dataset.act]?.(b)));
   },
   settings() {
+    $("#updateApp")?.addEventListener("click", updateApp);
     const save = async (key, value) => {
       if (String(UI.settings?.[key]) === String(value)) return;
       try {
@@ -407,6 +427,7 @@ const BIND = {
 
 const FIN = installFinance({ V, show, openSheet, closeSheet, toast, esc, ICON, ask, UI, who: A.who, back, roll });
 const LIFE = installLife({ V, show, openSheet, closeSheet, toast, esc, ICON, ask, UI, back }, FIN.api);
+var AI = installAI({ V, fin: FIN.api, esc, ICON });
 
 async function busy(text, fn, back) {
   UI.busy = true;
@@ -453,6 +474,8 @@ async function afterUnlock(first = false) {
   if (first) toast('Your encrypted vault is ready');
   if (!UI.quick && !Q.hasPin() && !Q.asked()) setTimeout(() => pinSheet(true), 3200);
   V.dailyBackup().then((f) => f && show(UI.screen === 'security' ? 'security' : UI.screen)).catch(() => {});
+  // Check Gmail for new bills as soon as MyFin opens (only while the Gmail sign-in is still valid).
+  if (G.connected()) G.checkInto(V).then((n) => { if (n) { toast(`${n} new from Gmail`); if (['home', 'inbox'].includes(UI.screen)) show(UI.screen, UI.params || {}, { push: false }); } }).catch(() => {});
 }
 
 // ------------------------------------------------------------------ actions (security screen)

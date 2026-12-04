@@ -36,7 +36,9 @@ export function install(ctx, fin) {
   const money = (v, cur, o) => `<span class="amt">${esc(M.fmt(v, cur, o))}</span>`;
   const toRep = (D, v, cur) => M.convert(v, cur, D.rep, D.rates);
   const linked = (D, id) => D.tx.filter((t) => t.link === id);
-  const paidOn = (D, id, cur) => sum(linked(D, id).filter((t) => t.type === 'expense').map((t) => M.convert(t.amount, t.currency, cur, D.rates) || 0));
+  // A Zakat payment counts at what was actually given: in the given currency when it matches, else at the rate saved with it.
+  const paidOn = (D, id, cur) => sum(linked(D, id).filter((t) => t.type === 'expense').map((t) => (t.given?.currency === cur ? t.given.amount : L.inReporting(t.amount, t.currency, t, cur, D.rates) || 0)));
+  const alsoIn = (D, v, cur, to = 'INR') => (cur === to || !v ? '' : (() => { const x = M.convert(v, cur, to, D.rates); return x == null ? '' : ` (≈ ${M.fmt(x, to)})`; })());
   const payAccts = (D) => Object.entries(D.acc).filter(([, a]) => !a.archived && !['loan', 'payable', 'receivable', 'deposit'].includes(a.type)).sort((x, y) => x[1].name.localeCompare(y[1].name));
   const acctOpts = (D, list = payAccts(D)) => list.map(([id, a]) => [id, `${a.name} · ${a.currency}`]);
   async function catId(name, kind = 'expense') {
@@ -71,6 +73,29 @@ export function install(ctx, fin) {
     return out.sort((a, b) => (a.date < b.date ? -1 : 1));
   }
   const dueRow = (u) => `<button class="row" data-due="${u.screen}" data-id="${esc(u.id)}"><span class="ic ${tone(u.date)}">${ICON.history}</span><span><b>${esc(u.label)}</b><span class="s">${esc(when(u.date))}${u.auto ? ' · autopay' : ''}${u.est ? ' · estimate' : ''}</span></span><span class="end">${u.amount ? money(u.amount, u.cur) : ''}</span></button>`;
+  // Home: everything to pay in the next 30 days (bills, renewals, fees, card payments, EMIs), in one figure.
+  fin.setDueBlock((D, cards = []) => {
+    const list = [];
+    for (const u of dueItems(D)) {
+      let d = u.date, n = 0;
+      while (d && daysTo(d) <= 30 && n++ < 40) { list.push({ ...u, date: d, late: daysTo(d) < 0 }); if (!u.every) break; d = addMonths(d, u.every); }
+    }
+    for (const c of cards) if (daysTo(c.date) <= 30) list.push({ label: c.label, date: c.date, amount: c.amount, cur: c.currency, card: true, late: daysTo(c.date) < 0 });
+    if (!list.length && !of('bill').length && !cards.length) return '';
+    let total = 0, bills = 0, cardsT = 0, noAmt = 0; const other = {};
+    for (const x of list) {
+      if (!x.amount) { noAmt++; continue; }
+      const v = M.convert(x.amount, x.cur || D.rep, D.rep, D.rates);
+      if (v == null) { other[x.cur] = (other[x.cur] || 0) + x.amount; continue; }
+      total += v; if (x.card) cardsT += v; else bills += v;
+    }
+    const late = list.filter((x) => x.late).length, next = list.filter((x) => !x.late).sort((a, b) => (a.date < b.date ? -1 : 1))[0];
+    const parts = [`${list.length} payment${list.length === 1 ? '' : 's'}`, bills ? `bills ${M.fmt(bills, D.rep)}` : '', cardsT ? `cards & EMIs ${M.fmt(cardsT, D.rep)}` : ''].filter(Boolean).join(' · ');
+    return `<button class="card due-card" data-go="bills"><small>To pay in the next 30 days</small><b class="due-big">${money(total, D.rep)}</b>
+      <span class="s">${esc(parts)}${Object.entries(other).map(([c, a]) => ` · plus ${esc(M.fmt(a, c))}`).join('')}</span>
+      ${next ? `<span class="s">Next: ${esc(next.label)}, ${esc(when(next.date))}</span>` : ''}
+      ${late ? `<span class="s due-late">${late} overdue, included above</span>` : ''}${noAmt ? `<span class="s">${noAmt} without an amount yet</span>` : ''}</button>`;
+  });
   // Home's second column: bills and renewals, Zakat, and the family companion. Each block says what to do when empty.
   fin.setLifeBlock((D) => {
     const items = dueItems(D).filter((u) => daysTo(u.date) <= 21).slice(0, 5), bills = of('bill').filter((b) => b.status !== 'cancelled');
@@ -81,7 +106,7 @@ export function install(ctx, fin) {
     if (z) {
       const nd = new Date(`${z.date}T12:00:00Z`); nd.setUTCDate(nd.getUTCDate() + 354); const nIso = nd.toISOString().slice(0, 10);
       const paid = paidOn(D, z.id, z.rep), left = Math.max(0, (z.total || 0) - paid);
-      zakatHtml = `<button class="card side-card" data-go="zakat"><span class="sc-ic">${SICON.zakat}</span><span><small>Zakat ${esc(z.hijriYear || z.date.slice(0, 4))}</small><b>${left ? `${esc(M.fmt(left, z.rep))} still to pay` : 'Paid in full'}</b><span class="s">Next Zakat year ${esc(when(nIso))}</span></span></button>`;
+      zakatHtml = `<button class="card side-card" data-go="zakat"><span class="sc-ic">${SICON.zakat}</span><span><small>Zakat ${esc(z.hijriYear || z.date.slice(0, 4))}</small><b>${left ? `${esc(M.fmt(left, z.rep))} still to pay` : 'Paid in full'}</b>${left && alsoIn(D, left, z.rep) ? `<span class="s">${esc(alsoIn(D, left, z.rep).slice(2, -1))} in rupees</span>` : ''}<span class="s">Next Zakat year ${esc(when(nIso))}</span></span></button>`;
     } else zakatHtml = `<button class="card side-card" data-go="zakat"><span class="sc-ic">${SICON.zakat}</span><span><small>Zakat</small><b>Work it out once</b><span class="s">From your accounts, with your gold from My Gold</span></span></button>`;
     const fc = V.records('family').cfg, fa = fc && D.acc[fc.acct];
     let famHtml = '';
@@ -364,7 +389,7 @@ export function install(ctx, fin) {
     await fin.ready(); const D = fin.load(), z = get(id); if (!z) return '<p class="pad">That record no longer exists.</p>';
     const pays = linked(D, id), paid = paidOn(D, id, z.rep), left = Math.max(0, z.total - paid);
     return `${crumb('Zakat')}<h1>Zakat · ${esc(z.date)}</h1><p class="lead">${esc(z.hijri || '')}</p>
-    <div class="hero"><small>Still to pay</small><span class="big amt">${M.fmtHTML(left, z.rep)}</span><span class="pill">Due ${esc(M.fmt(z.total, z.rep))} · paid ${esc(M.fmt(paid, z.rep))}</span></div>
+    <div class="hero"><small>Still to pay</small><span class="big amt">${M.fmtHTML(left, z.rep)}</span><span class="pill">Due ${esc(M.fmt(z.total, z.rep))} · paid ${esc(M.fmt(paid, z.rep))}</span>${alsoIn(D, left, z.rep) ? `<span class="pill">${esc(alsoIn(D, left, z.rep).slice(2, -1))} at today's rate</span>` : ''}</div>
     <div class="acts3"><button class="btn primary" id="pay">Record payment</button><button class="btn" id="del">Delete</button></div>
     <div class="card"><div class="kv"><span>Eligible assets</span><b>${money(z.eligible, z.rep)}</b></div><div class="kv"><span>Deductions</span><b>${money(z.deductions, z.rep)}</b></div><div class="kv"><span>Nisab used</span><b>${money(z.nisab, z.rep)}</b></div><div class="kv"><span>Rate</span><b>${z.rate}%</b></div><div class="kv"><span>Money assets Zakat</span><b>${money(z.due, z.rep)}</b></div><div class="kv"><span>Gold Zakat (My Gold)</span><b>${money(z.gold, z.rep)}</b></div></div>
     <h2>Breakdown at the time</h2><div class="card">${z.lines.map((l) => `<div class="kv"><span>${esc(l.label)}</span><b>${money(l.amount, z.rep)}</b></div>`).join('')}${z.ded.map((l) => `<div class="kv"><span>Deducted: ${esc(l.label)}</span><b>−${money(l.amount, z.rep)}</b></div>`).join('')}</div>
@@ -379,11 +404,23 @@ export function install(ctx, fin) {
     });
     root.querySelector('#pay').addEventListener('click', () => {
       const accts = payAccts(D); if (!accts.length) { toast('Add an account first.'); return; }
-      form({ title: 'Record Zakat payment', values: { date: today(), acct: accts[0][0] }, saveText: 'Record',
-        fields: [{ k: 'amount', label: "Amount (in the account's currency)", t: 'num', req: true }, { k: 'date', label: 'Paid on', t: 'date', req: true }, { k: 'acct', label: 'Paid from', t: 'sel', opts: acctOpts(D, accts) }, { k: 'who', label: 'Recipient (optional)', t: 'text' }],
+      const curs = [...new Set(['INR', 'AED', ...accts.map(([, a]) => a.currency)])];
+      form({ title: 'Record Zakat payment', values: { date: today(), acct: accts[0][0], gcur: D.acc[accts[0][0]].currency === 'AED' ? 'INR' : D.acc[accts[0][0]].currency }, saveText: 'Record',
+        fields: [{ k: 'acct', label: 'Paid from', t: 'sel', opts: acctOpts(D, accts) }, { k: 'gcur', label: 'Given in', t: 'sel', opts: curs.map((c) => [c, c]) }, { k: 'given', label: 'Amount given (in that currency)', t: 'num', req: true },
+          { k: 'sent', label: 'Amount that left the account, in its currency (only if different; blank = today\'s rate)', t: 'num' }, { k: 'date', label: 'Paid on', t: 'date', req: true }, { k: 'who', label: 'Recipient (optional)', t: 'text' }],
         onSave: async (o) => {
-          const a = D.acc[o.acct], amt = M.toMinor(String(o.amount), a.currency); if (Number.isNaN(amt) || amt <= 0) throw new Error(`Enter the amount in ${a.currency}.`);
-          await fin.saveTx({ type: 'expense', date: o.date, account: o.acct, amount: amt, currency: a.currency, category: await catId('Zakat'), merchant: 'Zakat', notes: o.who || '', country: a.country, link: id });
+          const a = D.acc[o.acct], gc = o.gcur || a.currency, given = M.toMinor(String(o.given), gc);
+          if (Number.isNaN(given) || given <= 0) throw new Error(`Enter the amount given in ${gc}.`);
+          let amt = given, rates;
+          if (gc !== a.currency) {
+            amt = String(o.sent ?? '').trim() ? M.toMinor(String(o.sent), a.currency) : M.convert(given, gc, a.currency, D.rates);
+            if (amt == null || Number.isNaN(amt) || amt <= 0) throw new Error(`Enter how much ${a.currency} left the account.`);
+            // the real rate of this payment: 1 unit of each currency in AED terms
+            const g = given / 10 ** M.dp(gc), s2 = amt / 10 ** M.dp(a.currency), base = D.rates[a.currency] || 1;
+            rates = { [a.currency]: base, [gc]: (s2 / g) * base };
+          }
+          const note = [gc !== a.currency ? `Given ${M.fmt(given, gc)}` : '', o.who || ''].filter(Boolean).join(' · ');
+          await fin.saveTx({ type: 'expense', date: o.date, account: o.acct, amount: amt, currency: a.currency, category: await catId('Zakat'), merchant: 'Zakat', notes: note, country: gc === 'INR' ? 'IN' : a.country, link: id, given: { amount: given, currency: gc }, ...(rates ? { rates } : {}) });
           toast('Payment recorded'); show('zrec', { id });
         } });
     });

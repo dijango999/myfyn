@@ -50,7 +50,7 @@ MyFin can suggest bills and receipts from your Gmail. It needs a free Google cli
 4. APIs & Services → Credentials → Create credentials → **OAuth client ID** → Web application. Under *Authorized redirect URIs* add `https://dijango999.github.io/myfyn/` (with the trailing slash).
 5. Copy the client ID (ends with `.apps.googleusercontent.com`). In MyFin: More → Financial inbox → paste it → Connect Gmail.
 
-MyFin reads only the sender, subject and a short preview, keeps the amount, due date and sender, and never sends mail. The sign-in lasts about an hour; Google shows its consent screen each time you reconnect. While the app is in Testing mode Google may ask you to re-approve about every 7 days.
+MyFin reads the sender, subject and preview (and the email text when the preview has no amount), keeps only the amount, due date and sender, and never sends mail. The sign-in lasts about an hour; Google shows its consent screen each time you reconnect. While the app is in Testing mode Google may ask you to re-approve about every 7 days.
 
 ## Optional: Family companion (for the person who runs the India household)
 

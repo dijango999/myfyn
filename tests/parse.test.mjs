@@ -34,5 +34,9 @@ const m1 = P.readMail({ from: '"DEWA" <noreply@dewa.gov.ae>', subject: 'Your DEW
 t('mail bill', m1 && m1.kind === 'bill' && m1.merchant === 'DEWA' && m1.amount === 842.3 && m1.due === '2026-12-20' && m1.cat === 'electricity', JSON.stringify(m1));
 const m2 = P.readMail({ from: 'Netflix <info@netflix.com>', subject: 'Payment received', snippet: 'Thank you for your payment of AED 55.00' });
 t('mail receipt', m2 && m2.kind === 'receipt' && m2.amount === 55 && m2.merchant === 'Netflix');
+t('money: total beats subtotal and VAT', P.findMoney('Subtotal AED 37.14 VAT AED 1.86 Total AED 39.00').amount === 39 && P.findMoney('Grand Total ₹2,360.00 Subtotal ₹2,000').amount === 2360);
+t('money: Dhs., US$, Arabic dirham', eq(P.findMoney('Amount charged: Dhs. 39.00'), { amount: 39, cur: 'AED' }) && eq(P.findMoney('Plan price US$9.99/month'), { amount: 9.99, cur: 'USD' }) && P.findMoney('39.00 د.إ').cur === 'AED');
+t('money: a year after an amount is not read as thousands', P.findMoney('Total AED 39 on 12 2026').amount === 39);
+t('mail: amount from the body when the preview has none', P.readMail({ from: 'Spotify <a@spotify.com>', subject: 'Your subscription receipt', snippet: 'Thanks for being a member', body: 'Premium Total AED 29.00. Next billing date 3 Jan 2027' }).amount === 29);
 t('mail junk', P.readMail({ from: 'a@b.com', subject: 'Weekend sale!', snippet: '50% off everything' }) === null);
 console.log(`\n${n - bad}/${n} passed`); process.exit(bad ? 1 : 0);

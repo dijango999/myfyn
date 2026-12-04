@@ -148,11 +148,13 @@ export function install(ctx, fin, life) {
   S.inbox = async () => {
     await fin.ready();
     const items = inboxItems(), fresh = items.filter((x) => x.status === 'new'), done = items.filter((x) => x.status !== 'new').slice(0, 15);
-    const cid = V.settings().gmailClientId || '', on = G.connected();
+    let cid = V.settings().gmailClientId || '', from = V.settings().gmailClientFile || '';
+    try { const f = await G.clientIdFromDrive(); if (f && (f.id !== cid || f.file !== from)) { await V.setSetting('gmailClientId', f.id); await V.setSetting('gmailClientFile', f.file); cid = f.id; from = f.file; } } catch {}
+    const on = G.connected();
     const line = (x) => `<div class="row" style="align-items:flex-start"><span class="ic ${x.kind === 'bill' ? 'warn' : x.kind === 'receipt' ? 'ok' : ''}">${x.kind === 'receipt' ? ICON.check : ICON.history}</span><span style="flex:1;min-width:0"><b>${esc(x.merchant)}</b><span class="s">${x.kind === 'bill' ? 'Bill' : x.kind === 'receipt' ? 'Payment receipt' : 'Renewal'}${x.amount != null ? ` · ${esc(M.fmt(Math.round(x.amount * 10 ** M.dp(x.cur || 'AED')), x.cur || 'AED'))}` : ''}${x.due ? ` · due ${esc(when(x.due))}` : ''}${x.date ? ` · email ${esc(x.date)}` : ''}</span><span class="s">${esc(x.subject || '')}</span>
       ${x.status === 'new' ? `<span class="btn-row" style="margin-top:8px">${x.kind === 'receipt' ? `<button class="btn" data-exp="${esc(x.id)}">Record expense</button>` : `<button class="btn" data-bill="${esc(x.id)}">Add as bill</button>`}<button class="btn" data-skip="${esc(x.id)}">Dismiss</button></span>` : `<span class="s">${x.status === 'done' ? 'Added' : 'Dismissed'}</span>`}</span></div>`;
-    return `${crumb('More')}<h1>Financial inbox</h1><p class="lead">Bills and receipts found in your Gmail appear here as suggestions. Nothing is added until you tap it. MyFin reads only the sender, subject and a short preview, and keeps just the amount, due date and sender.</p>
-      <div class="card pad"><div class="field"><label for="gcid">Google client ID</label><input id="gcid" value="${esc(cid)}" placeholder="…apps.googleusercontent.com" autocomplete="off" spellcheck="false"><span class="hint">Create it once (free) in Google Cloud: OAuth client, type Web, with the redirect address <code>${esc(G.redirectUri())}</code>. Steps are in SETUP.md.</span></div>
+    return `${crumb('More')}<h1>Financial inbox</h1><p class="lead">Bills and receipts found in your Gmail appear here as suggestions. Nothing is added until you tap it. MyFin reads the sender, subject and preview (and the email text if the preview has no amount), and keeps just the amount, due date and sender.</p>
+      <div class="card pad">${from ? `<p class="small" id="gfrom">Google client ID read from <b>${esc(from)}</b> in your OneDrive. <button class="link" id="gchange">Change</button></p>` : ''}<div class="field" ${from ? 'hidden' : ''}><label for="gcid">Google client ID</label><input id="gcid" value="${esc(cid)}" placeholder="…apps.googleusercontent.com" autocomplete="off" spellcheck="false"><span class="hint">Create it once (free) in Google Cloud: OAuth client, type Web, with the redirect address <code>${esc(G.redirectUri())}</code>. Steps are in SETUP.md. Or save it in a file named "MyFin Google Client ID" in OneDrive › Apps › MyFyn and MyFin reads it from there.</span></div>
         <div class="btn-row">${on ? '<button class="btn primary wide" id="gscan">Check Gmail now</button><button class="btn wide" id="goff">Disconnect</button>' : '<button class="btn primary wide" id="gcon">Connect Gmail (read-only)</button>'}</div><p class="err" id="gerr"></p></div>
       <h2>New</h2><div class="card list">${fresh.length ? fresh.map(line).join('') : '<p class="empty">Nothing waiting. Connect Gmail and check, or import a statement.</p>'}</div>
       ${done.length ? `<h2>Recent</h2><div class="card list">${done.map(line).join('')}</div>` : ''}`;
@@ -160,6 +162,7 @@ export function install(ctx, fin, life) {
   B.inbox = (root) => {
     root.querySelector('[data-back]').addEventListener('click', () => show('more'));
     const err = root.querySelector('#gerr'), cidIn = root.querySelector('#gcid');
+    root.querySelector('#gchange')?.addEventListener('click', () => { root.querySelector('#gcid').closest('.field').hidden = false; root.querySelector('#gfrom').hidden = true; });
     root.querySelector('#gcon')?.addEventListener('click', async () => {
       try { const id = cidIn.value.trim(); await V.setSetting('gmailClientId', id); G.connect(id, 'inbox'); } catch (e) { err.textContent = e.message; }
     });
@@ -167,8 +170,7 @@ export function install(ctx, fin, life) {
     root.querySelector('#gscan')?.addEventListener('click', async (ev) => {
       ev.target.disabled = true; err.textContent = 'Checking…';
       try {
-        const found = await G.scan(), have = V.records('inbox'); let n = 0;
-        await V.mutate('inbox', (r) => { for (const m of found) { const id = `g${m.id}`; if (!r[id]) { r[id] = { ...m, src: 'gmail', status: 'new' }; n++; } } });
+        const n = await G.checkInto(V);
         toast(n ? `${n} new suggestion${n > 1 ? 's' : ''}` : 'Nothing new'); show('inbox', {}, { push: false });
       } catch (e) { err.textContent = e.message; ev.target.disabled = false; if (!G.connected()) show('inbox', {}, { push: false }); }
     });

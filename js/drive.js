@@ -81,7 +81,7 @@ async function uploadLarge(rel, text, { ifMatch, conflict }) {
 /** Files directly inside a folder: [{name, size, eTag, modified}]. Missing folder = []. */
 export async function list(folder) {
   try {
-    const out = []; let next = `${ROOT}:/${enc(folder)}:/children?$select=name,size,eTag,lastModifiedDateTime,file&$top=200`;
+    const out = []; let next = `${folder ? `${ROOT}:/${enc(folder)}:` : ROOT}/children?$select=name,size,eTag,lastModifiedDateTime,file&$top=200`;
     while (next) { const j = await gfetch(next); out.push(...j.value.filter((v) => v.file).map((v) => ({ name: v.name, size: v.size, eTag: v.eTag, modified: v.lastModifiedDateTime }))); next = j['@odata.nextLink']?.replace(CONFIG.graph, ''); }
     return out;
   } catch (e) { if (e.status === 404) return []; throw e; }

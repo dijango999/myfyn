@@ -12,13 +12,21 @@ Date,Description,Debit,Credit,Balance
 """
 MAILS = {'m1': ('"DEWA" <noreply@dewa.gov.ae>', 'Your DEWA bill is ready', 'Amount due AED 842.30. Due date: 20 Dec 2026', 'Tue, 01 Dec 2026 09:00:00 +0400'),
          'm2': ('Netflix <info@netflix.com>', 'Payment received', 'Thank you for your payment of AED 55.00', 'Wed, 02 Dec 2026 10:00:00 +0400'),
-         'm3': ('Shop <a@shop.com>', 'Weekend sale', '50% off everything', 'Wed, 02 Dec 2026 10:00:00 +0400')}
+         'm3': ('Shop <a@shop.com>', 'Weekend sale', '50% off everything', 'Wed, 02 Dec 2026 10:00:00 +0400'),
+         'm4': ('Spotify <no-reply@spotify.com>', 'Your subscription receipt', 'Thanks for being a Premium member. Here is your receipt for this month.', 'Thu, 03 Dec 2026 10:00:00 +0400')}
+# m4's amount is only in the message body (HTML), as in real subscription emails
+import base64
+M4_HTML = '<html><style>td{color:red}</style><table><tr><td>Premium Family</td></tr><tr><td>Subtotal</td><td>AED&nbsp;27.62</td></tr><tr><td>VAT 5%</td><td>AED&nbsp;1.38</td></tr><tr><td><b>Total</b></td><td>AED&nbsp;29.00</td></tr></table></html>'
+FULL = []
 def gmail(route):
     u = route.request.url; h = {'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': '*'}
     if route.request.method == 'OPTIONS': return route.fulfill(status=204, headers=h)
     if '/messages?' in u: return route.fulfill(json={'messages': [{'id': k} for k in MAILS]}, headers=h)
     k = u.split('/messages/')[1].split('?')[0]; f, s, sn, d = MAILS[k]
-    route.fulfill(json={'id': k, 'snippet': sn, 'payload': {'headers': [{'name': 'From', 'value': f}, {'name': 'Subject', 'value': s}, {'name': 'Date', 'value': d}]}}, headers=h)
+    pl = {'headers': [{'name': 'From', 'value': f}, {'name': 'Subject', 'value': s}, {'name': 'Date', 'value': d}]}
+    if 'format=full' in u:
+        FULL.append(k); pl.update(mimeType='multipart/alternative', parts=[{'mimeType': 'text/html', 'body': {'data': base64.urlsafe_b64encode(M4_HTML.encode()).decode() if k == 'm4' else ''}}])
+    route.fulfill(json={'id': k, 'snippet': sn, 'payload': pl}, headers=h)
 
 def main():
     srv = subprocess.Popen([sys.executable, '-m', 'http.server', str(PORT), '-d', ROOT], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
@@ -74,6 +82,8 @@ def main():
             nav(A, 'security'); nav(A, 'inbox') if False else None
             A.click('.tab[data-go=more]'); A.click('.row[data-go=inbox]'); A.wait_for_selector('#gscan'); A.click('#gscan'); A.wait_for_selector('[data-bill]', timeout=8000)
             t = A.inner_text('main')
+            ok('amount found in the email text when the preview has none (Total, not Subtotal)', 'Spotify' in t and '29.00' in t and '27.62' not in t, t[:600])
+            ok('full email fetched only when the preview had no amount', FULL == ['m4'], FULL)
             ok('bill and receipt found, junk ignored', 'DEWA' in t and 'Netflix' in t and 'Weekend sale' not in t and '842.30' in t and 'Add as bill' in t and 'Record expense' in t, t[:500])
             A.click('#gscan') if A.locator('#gscan').count() else None; A.wait_for_timeout(1200)
             ok('checking twice does not duplicate', A.locator('[data-bill]').count() == 1)
@@ -82,7 +92,7 @@ def main():
             A.click('#fok'); A.wait_for_timeout(1200)
             nav(A, 'inbox'); A.wait_for_selector('#gscan')
             ok('added suggestion leaves the New list', A.locator('[data-bill]').count() == 0)
-            A.click('[data-exp]'); A.wait_for_selector('#f-amount'); ok('receipt amount prefilled', A.input_value('#f-amount') == '55'); A.click('#fok'); A.wait_for_timeout(1200)
+            A.click('[data-exp=gm2]'); A.wait_for_selector('#f-amount'); ok('receipt amount prefilled', A.input_value('#f-amount') == '55'); A.click('#fok'); A.wait_for_timeout(1200)
             nav(A, 'bills'); ok('bill exists in Bills', 'DEWA' in A.inner_text('main'))
             # returning from Google with a token in the URL hash
             A.evaluate("sessionStorage.removeItem('myfyn.gm'); sessionStorage.setItem('myfyn.gm.state','st1'); sessionStorage.setItem('myfyn.gm.back','inbox')")

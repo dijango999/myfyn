@@ -3,6 +3,8 @@ import * as L from './ledger.js';
 import * as M from './money.js';
 import * as FX from './fx.js';
 import * as SEC from './sections.js';
+import * as AI from './ai.js';
+import * as G from './gmail.js';
 import * as Q from './quick.js';
 
 const COUNTRIES = { AE: 'UAE', IN: 'India', OT: 'Other' };
@@ -11,7 +13,7 @@ const TYPE_ICON = { expense: '↗', income: '↙', transfer: '⇄', 'card-paymen
 const LINK_LABEL = (r) => ({ bill: `Bill · ${r.nick || r.provider}`, vehicle: `Vehicle · ${r.name}`, property: `Property · ${r.name}` }[r.kind]);
 export function install(ctx) {
   const { V, show, openSheet, closeSheet, toast, esc, ICON, ask, UI } = ctx;
-  let lifeBlock = null;
+  let lifeBlock = null, dueBlock = null;
   const F = { rates: null, country: 'all', month: M.todayISO().slice(0, 7), type: '', q: '', period: 1, draft: null };
 
   // ------------------------------------------------------------------ data
@@ -136,11 +138,17 @@ export function install(ctx) {
       ${nw.owed ? `<button class="tile" data-go="accounts"><small>Owed to you</small><b>${money(nw.owed, D.rep, { short: true })}</b></button>` : ''}
       ${nw.savings ? `<button class="tile" data-go="accounts"><small>Savings & deposits</small><b>${money(nw.savings, D.rep, { short: true })}</b></button>` : ''}
     </div>
-    ${shortcuts}${setup}
+    ${(() => {
+      const fresh = Object.values(V.records('inbox')).filter((x) => x.status === 'new').length, cid = st.gmailClientId;
+      if (cid && !G.connected()) return `<div class="card gmail-nudge"><span class="small">${fresh ? `${fresh} suggestion${fresh > 1 ? 's' : ''} from Gmail waiting. ` : ''}Gmail sign-in has expired, so new bills aren't being checked.</span><span class="btn-row"><button class="btn sm primary" id="gmRe">Reconnect Gmail</button>${fresh ? '<button class="btn sm" data-go="inbox">Open inbox</button>' : ''}</span></div>`;
+      return fresh ? `<button class="card gmail-nudge" data-go="inbox"><span class="small"><b>${fresh} new from Gmail</b> · bills and receipts to review</span></button>` : '';
+    })()}
+    ${dueBlock?.(D, up) || ''}${shortcuts}${setup}
     ${upHtml}${recentHtml}
     </div><div class="home-side">${lifeBlock?.(D) || ''}${budHtml}</div></div>`;
   };
   B.home = (root) => {
+    root.querySelector('#gmRe')?.addEventListener('click', () => { try { G.connect(V.settings().gmailClientId, 'home'); } catch (e) { toast(e.message); } });
     root.querySelector('#hideSetup')?.addEventListener('click', async () => { await V.setSetting('homeSetupHidden', true); show('home', {}, { push: false }); });
     root.querySelector('#editSc')?.addEventListener('click', () => {
       const cur = Array.isArray(V.settings().shortcuts) ? V.settings().shortcuts : SEC.DEFAULT_SHORTCUTS;
@@ -365,6 +373,9 @@ export function install(ctx) {
     const newOpt = (kind) => `<option value="__new">+ New ${kind === 'payable' ? 'person I owe' : 'person or company'}…</option>`;
     return `<p class="crumb"><button class="link" data-back>‹ Back</button></p>
     <h1>${p.id ? 'Edit' : 'New'} ${esc(L.TX_TYPES[t.type].label.toLowerCase())}</h1>
+    ${p.id ? '' : `<div class="card scan"><b>Scan a bill</b><span class="small">Photo, PDF or pasted text: Gemini fills in the amount, shop, date and category for you to check.</span>
+      <div class="scan-btns"><button type="button" class="btn sm" id="scCam">${ICON.camera || ''}Camera</button><button type="button" class="btn sm" id="scUp">Photo or PDF</button><button type="button" class="btn sm" id="scPaste">Paste</button></div>
+      <input type="file" id="scCamF" accept="image/*" capture="environment" hidden><input type="file" id="scUpF" accept="image/*,application/pdf,.pdf,.heic" hidden><p class="small" id="scMsg" aria-live="polite"></p></div>`}
     <div class="chips" id="types">${Object.entries(L.TX_TYPES).map(([k, x]) => `<button type="button" class="chip" aria-pressed="${k === t.type}" data-t="${k}">${esc(x.label.replace(' (to claim)', ''))}</button>`).join('')}</div>
     <div class="amount-in"><span class="cur" id="curlbl">${esc(cur)}</span><input id="amt" inputmode="decimal" placeholder="0.00" value="${amtVal}" autocomplete="off" aria-label="Amount"></div>
     ${t.type === 'adjustment' ? seg('dir', [['up', 'Increase'], ['down', 'Decrease']], (t.amount ?? 1) >= 0 ? 'up' : 'down') : ''}
@@ -414,6 +425,53 @@ export function install(ctx) {
       if (a && $('#country') && !p.id) $('#country').value = a.country || 'AE';
     };
     root.querySelectorAll('select, #amt, #toamt').forEach((el) => el.addEventListener('input', upd)); upd();
+    // ---- Scan a bill (Gemini reads it; nothing is saved until you tap Save)
+    const msg = (m, bad) => { const e = $('#scMsg'); if (e) { e.textContent = m; e.classList.toggle('err', !!bad); } };
+    async function scan(getSrc) {
+      try {
+        msg('Reading the bill…');
+        const key = await AI.apiKey(V); if (!key) return msg('Add your Gemini key first: save it in OneDrive › Apps › MyFyn as "MyFin Gemini API Key", or tap the ✦ button.', true);
+        const src = await getSrc(); if (!src) return msg('');
+        const cats = Object.values(D.cats).filter((c) => c.kind === 'expense' && !c.hidden).map((c) => c.name);
+        const r = await AI.readBill(key, src, cats);
+        if (r.currency && D.acc[$('#acc').value]?.currency !== r.currency) {
+          const hit = Object.entries(D.acc).find(([, a]) => !a.archived && a.currency === r.currency && ['bank', 'card', 'cash', 'wallet'].includes(a.type));
+          if (hit && [...$('#acc').options].some((o) => o.value === hit[0])) $('#acc').value = hit[0];
+        }
+        const cur = D.acc[$('#acc').value]?.currency || 'AED';
+        if (r.amount != null) $('#amt').value = r.currency && r.currency !== cur ? '' : r.amount.toFixed(M.dp(cur));
+        if (r.date) $('#date').value = r.date;
+        if (r.merchant && $('#merch')) $('#merch').value = r.merchant;
+        if (r.category && $('#cat')) { const o = [...$('#cat').options].find((x) => x.textContent.trim().toLowerCase() === r.category.toLowerCase()); if (o) $('#cat').value = o.value; }
+        const extra = r.currency && r.currency !== cur && r.amount != null ? `Bill is ${M.fmt(Math.round(r.amount * 10 ** M.dp(r.currency)), r.currency)}` : '';
+        if ($('#notes') && (r.notes || extra)) $('#notes').value = [r.notes, extra].filter(Boolean).join(' · ');
+        upd();
+        msg(extra ? `Read. The bill is in ${r.currency} but no ${r.currency} account is chosen: enter what left the account in ${cur}.` : r.amount == null ? 'Read, but no total was found. Enter the amount.' : 'Filled in from the bill. Check it, then Save.', !!extra || r.amount == null);
+      } catch (e) { msg(e.message, true); }
+    }
+    if ($('#scCam')) {
+      for (const [btn, inp] of [['#scCam', '#scCamF'], ['#scUp', '#scUpF']]) {
+        $(btn).addEventListener('click', () => $(inp).click());
+        $(inp).addEventListener('change', (e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) scan(() => AI.fileToPart(f)); });
+      }
+      const fromClipboard = async () => {
+        if (navigator.clipboard?.read) {
+          try { for (const item of await navigator.clipboard.read()) { const ty = item.types.find((x) => x.startsWith('image/') || x === 'application/pdf'); if (ty) return AI.fileToPart(new File([await item.getType(ty)], 'pasted', { type: ty })); } } catch {}
+        }
+        const text = await navigator.clipboard?.readText?.().catch(() => '');
+        if (!text?.trim()) throw new Error('Nothing to paste. Copy a bill photo, screenshot or its text first.');
+        return { text };
+      };
+      $('#scPaste').addEventListener('click', () => scan(fromClipboard));
+      // Cmd/Ctrl+V anywhere on this screen (outside a text box) works too.
+      const onPaste = (e) => {
+        if (!root.isConnected) { window.removeEventListener('paste', onPaste); return; }
+        if (e.target.closest?.('input, textarea')) return;
+        const f = [...(e.clipboardData?.files || [])][0], text = e.clipboardData?.getData('text');
+        if (f) { e.preventDefault(); scan(() => AI.fileToPart(f)); } else if (text?.trim()) { e.preventDefault(); scan(async () => ({ text })); }
+      };
+      window.addEventListener('paste', onPaste);
+    }
     bindSeg(root, 'dir', () => {});
     $('#del')?.addEventListener('click', async () => {
       if (!await ask({ title: 'Delete this transaction?', text: 'Balances and reports update straight away. A backup made earlier still has it.', ok: 'Delete', danger: true })) return;
@@ -451,7 +509,7 @@ export function install(ctx) {
   async function saveTx(t, prev) {
     const codes = [t.currency, V.records('accounts')[t.toAccount]?.currency].filter(Boolean);
     let rates = F.rates; if (L.daysBetween(t.date, M.todayISO()) > 3) rates = await FX.on(t.date) || F.rates;
-    t.rates = FX.pick(rates, codes); t.source = t.source || 'manual';
+    t.rates = t.rates ? { ...FX.pick(rates, [...codes, ...Object.keys(t.rates)]), ...t.rates } : FX.pick(rates, codes); t.source = t.source || 'manual';
     const doc = `tx-${t.date.slice(0, 4)}`;
     const id = prev?.id || `t${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
     t._c = prev ? (V.records(prev.doc)[prev.id]?._c || new Date().toISOString()) : new Date().toISOString();
@@ -468,7 +526,7 @@ export function install(ctx) {
       const { t, prev } = op;
       const codes = [t.currency, V.records('accounts')[t.toAccount]?.currency].filter(Boolean);
       let rates = F.rates; if (L.daysBetween(t.date, M.todayISO()) > 3) rates = await FX.on(t.date) || F.rates;
-      t.rates = FX.pick(rates, codes); t.source = t.source || 'manual';
+      t.rates = t.rates ? { ...FX.pick(rates, [...codes, ...Object.keys(t.rates)]), ...t.rates } : FX.pick(rates, codes); t.source = t.source || 'manual';
       const doc = `tx-${t.date.slice(0, 4)}`, id = prev?.id || `t${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
       t._c = prev ? (V.records(prev.doc)[prev.id]?._c || new Date().toISOString()) : new Date().toISOString();
       if (prev && prev.doc !== doc) push(prev.doc, prev.id, null);
@@ -629,5 +687,5 @@ export function install(ctx) {
     root.querySelectorAll('[data-add]').forEach((b) => b.addEventListener('click', () => sheet(null, b.dataset.add)));
   };
 
-  return { screens: S, binds: B, refreshRates: () => { F.rates = null; }, api: { saveTx, saveTxBatch, load, ready, catName, setLifeBlock: (f) => { lifeBlock = f; } } };
+  return { screens: S, binds: B, refreshRates: () => { F.rates = null; }, api: { saveTx, saveTxBatch, load, ready, catName, setLifeBlock: (f) => { lifeBlock = f; }, setDueBlock: (f) => { dueBlock = f; } } };
 }

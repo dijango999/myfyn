@@ -132,19 +132,34 @@ const RULES = [
 export function guessFamily(desc) { for (const [re, f] of RULES) if (re.test(desc)) return f; return ''; }
 
 // ------------------------------------------------------------------ emails
-const CUR_WORDS = { aed: 'AED', dhs: 'AED', dh: 'AED', 'د.إ': 'AED', inr: 'INR', rs: 'INR', 'rs.': 'INR', '₹': 'INR', usd: 'USD', '$': 'USD', eur: 'EUR', '€': 'EUR', gbp: 'GBP', '£': 'GBP' };
-/** First money amount in a text: "AED 1,234.50", "Rs. 899", "₹1,200", "$12.99". */
+const CUR_WORDS = { aed: 'AED', dhs: 'AED', dh: 'AED', 'د.إ': 'AED', inr: 'INR', rs: 'INR', '₹': 'INR', usd: 'USD', us$: 'USD', '$': 'USD', eur: 'EUR', '€': 'EUR', gbp: 'GBP', '£': 'GBP', sar: 'SAR' };
+const CUR = String.raw`AED|DHS?|د\.إ|INR|Rs|USD|US\$|EUR|GBP|SAR|₹|\$|€|£`;
+const NUM = String.raw`\d{1,3}(?:,\d{3})+(?:\.\d{1,2})?|\d+(?:\.\d{1,2})?`;
+const MONEY_RE = new RegExp(String.raw`(?:^|[^A-Za-z])(${CUR})\.?\s*(${NUM})|(${NUM})\s*(AED|DHS?|INR|USD|EUR|GBP|SAR|د\.إ)(?![A-Za-z])`, 'gi');
+// Words that usually sit next to the amount actually paid or owed.
+const KEY_RE = /((?<!sub)total|amount(?: due| charged| paid)?|grand total|you(?:'ll| will)? (?:be )?(?:paid|charged|pay)|charged|price|payable|outstanding|balance due|plan)\W{0,40}$/i;
+/** All money amounts in a text, in order: [{amount, cur, at, key}]; key = labelled as a total/amount. */
+export function allMoney(text) {
+  const t = String(text || '').replace(/[  ]/g, ' '), out = [];
+  for (const m of t.matchAll(MONEY_RE)) {
+    const c = (m[1] || m[4]).toLowerCase(), cur = CUR_WORDS[c] || (/^rs/.test(c) ? 'INR' : /^dh/.test(c) ? 'AED' : c.toUpperCase());
+    const n = parseFloat((m[2] || m[3]).replace(/,/g, ''));
+    if (Number.isFinite(n) && n > 0) out.push({ amount: n, cur, at: m.index, key: KEY_RE.test(t.slice(Math.max(0, m.index - 60), m.index + 1)) });
+  }
+  return out;
+}
+/** The amount that matters in a text: the first one labelled Total/Amount/Charged…, else the first one. "AED 1,234.50", "Rs. 899", "₹1,200", "Dhs. 39", "US$9.99". */
 export function findMoney(text) {
-  const t = String(text || '');
-  const re = /(AED|DHS?|INR|Rs\.?|USD|EUR|GBP|₹|\$|€|£)\s*([\d][\d,]*(?:\.\d{1,2})?)|([\d][\d,]*(?:\.\d{1,2})?)\s*(AED|DHS?|INR|USD|EUR|GBP)\b/i;
-  const m = t.match(re); if (!m) return null;
-  const cur = CUR_WORDS[(m[1] || m[4]).toLowerCase()] || (m[1] || m[4]).toUpperCase();
-  const n = parseFloat((m[2] || m[3]).replace(/,/g, '')); return Number.isFinite(n) && n > 0 ? { amount: n, cur } : null;
+  const all = allMoney(text); if (!all.length) return null;
+  const totals = all.filter((x) => x.key);
+  const near = (x, re) => re.test(String(text).replace(/[\u00a0\u202f]/g, ' ').slice(Math.max(0, x.at - 60), x.at + 1)),
+    pick = totals.find((x) => near(x, /grand total|amount (?:due|charged|paid)/i)) || totals.find((x) => near(x, /(?<!sub)total/i)) || totals[0] || all[0];
+  return { amount: pick.amount, cur: pick.cur };
 }
 /** Due date near words like "due", "pay by", "expires". */
 export function findDue(text, { monthFirst = false } = {}) {
   const t = String(text || '');
-  const m = t.match(/(?:due(?: date| on| by)?|pay(?:ment)? by|before|expires?(?: on)?|renews? on|valid (?:till|until))\s*[:\-]?\s*(\d{1,2}[-/. ][A-Za-z]{3,9}[-/. ,]+\d{2,4}|[A-Za-z]{3,9}\.? \d{1,2},? \d{4}|\d{1,2}[-/.]\d{1,2}[-/.]\d{2,4}|\d{4}-\d{2}-\d{2})/i);
+  const m = t.match(/(?:(?:next )?billing date|next (?:payment|charge)(?: date)?|renewal date|due(?: date| on| by)?|pay(?:ment)? by|before|expires?(?: on)?|renews? on|valid (?:till|until))\s*[:\-]?\s*(\d{1,2}[-/. ][A-Za-z]{3,9}[-/. ,]+\d{2,4}|[A-Za-z]{3,9}\.? \d{1,2},? \d{4}|\d{1,2}[-/.]\d{1,2}[-/.]\d{2,4}|\d{4}-\d{2}-\d{2})/i);
   return m ? parseDate(m[1], { monthFirst }) : null;
 }
 const BILLER = [
@@ -157,12 +172,12 @@ const BILLER = [
  * Classifies an email from its sender, subject and snippet. Returns null when it does not look financial.
  * kind: 'bill' (something to pay), 'receipt' (already paid), 'renewal'.
  */
-export function readMail({ from = '', subject = '', snippet = '', date = '' }, opts = {}) {
+export function readMail({ from = '', subject = '', snippet = '', body = '', date = '' }, opts = {}) {
   const text = `${subject}. ${snippet}`, low = text.toLowerCase();
-  const money = findMoney(text), due = findDue(text, opts);
+  const money = findMoney(text) || findMoney(body), due = findDue(text, opts) || findDue(body, opts);
   const isReceipt = /receipt|payment (?:received|successful|confirmation)|thank you for your payment|paid|invoice paid|order confirm|you(?:'ve| have) paid|debited|charged/.test(low);
   const isBill = /\bbill\b|invoice|statement is ready|amount due|payment due|due date|outstanding|pay now|reminder/.test(low);
-  const isRenew = /renew|expir|will be charged|auto-?renew/.test(low);
+  const isRenew = /renew|expir|will be charged|auto-?renew|subscription|membership/.test(low);
   if (!money && !due && !isBill && !isReceipt && !isRenew) return null;
   if (!isBill && !isReceipt && !isRenew) return null;
   const kind = isReceipt && !/amount due|payment due|pay now/.test(low) ? 'receipt' : isRenew && !isBill ? 'renewal' : 'bill';

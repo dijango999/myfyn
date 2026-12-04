@@ -68,7 +68,7 @@ def main():
             A.click('#gold'); A.wait_for_selector('#f-amount'); A.fill('#f-amount', '100'); sheet_save(A)
             ok('gold Zakat added once, separately', 'AED 334.86' in A.inner_text('.hero'), A.inner_text('.hero'))
             A.click('#save'); A.wait_for_selector('[data-r="1"]'); A.click('[data-r="1"]'); A.wait_for_timeout(800)
-            A.click('[data-z]'); A.wait_for_selector('#pay'); A.click('#pay'); A.wait_for_selector('#f-amount'); A.fill('#f-amount', '100'); sheet_save(A, 1500)
+            A.click('[data-z]'); A.wait_for_selector('#pay'); A.click('#pay'); A.wait_for_selector('#f-given'); A.select_option('#f-gcur', 'AED'); A.fill('#f-given', '100'); sheet_save(A, 1500)
             ok('payment recorded against the record', 'AED 234.86' in A.inner_text('.hero'), A.inner_text('.hero'))
 
             # ---------- property

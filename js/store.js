@@ -172,6 +172,13 @@ async function loadAll() {
   }));
 }
 
+/** Re-reads everything from OneDrive (changes made on another device). Unsaved changes are saved first. */
+export async function reload() {
+  if (!S.dk) throw new Error('Unlock first.');
+  if (S.dirty.size) await flush();
+  await loadAll(); emit('reloaded');
+}
+
 /** A copy of a document's records (read-only view). */
 export function records(name) { const d = S.docs.get(name); return clone(d?.data.records || {}); }
 

@@ -29,6 +29,8 @@ def graph(route):
     path = urllib.parse.unquote(u.path)
     qs = urllib.parse.parse_qs(u.query)
     CALLS.append((req.method, path))
+    if path == '/v1.0/me/drive/special/approot/children':   # top-level files of the app folder
+        return route.fulfill(json={'value': [{'name': p, 'size': len(f['body']), 'eTag': f['etag'], 'lastModifiedDateTime': f['mod'], 'file': {}} for p, f in FILES.items() if '/' not in p]})
     m = re.match(r'^/v1\.0/me/drive/special/approot(?::/(.*?))?(:/(content|children|createUploadSession))?$', path)
     if not m:
         return route.fulfill(status=400, json={'error': {'message': 'bad path ' + path}})
