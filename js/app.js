@@ -9,6 +9,8 @@ import * as Q from './quick.js';
 import * as Dev from './device.js';
 import { install as installLife } from './life.js';
 import { install as installFinance } from './finance.js';
+import * as G from './gmail.js';
+let GM_BACK = G.capture();   // returning from Google sign-in? remember to land on the inbox
 
 const DEFAULT_HINT = 'Check your Gmail for the email "MyFin Recovery Code".';
 const recoveryHint = () => V.keyring()?.recoveryHint || DEFAULT_HINT;
@@ -130,7 +132,7 @@ document.addEventListener('visibilitychange', () => {
 
 // ------------------------------------------------------------------ screens
 const HISTORY = [];
-const TAB_OF = { account: 'accounts', 'acct-edit': 'accounts', loan: 'accounts', plan: 'more', reports: 'more', categories: 'more', security: 'more', settings: 'more', bills: 'more', bill: 'more', claims: 'more', zakat: 'more', zrec: 'more', services: 'more', props: 'more', prop: 'more', vehicles: 'more', vehicle: 'more', edu: 'more', child: 'more' };
+const TAB_OF = { account: 'accounts', 'acct-edit': 'accounts', loan: 'accounts', plan: 'more', reports: 'more', categories: 'more', security: 'more', settings: 'more', bills: 'more', bill: 'more', claims: 'more', zakat: 'more', zrec: 'more', services: 'more', props: 'more', prop: 'more', vehicles: 'more', vehicle: 'more', edu: 'more', child: 'more', import: 'more', imported: 'more', inbox: 'more' };
 async function show(name, params = {}, { push = true } = {}) {
   if (push && UI.screen && UI.screen !== name) HISTORY.push([UI.screen, UI.params]);
   if (HISTORY.length > 30) HISTORY.shift();
@@ -442,7 +444,7 @@ async function afterUnlock(first = false) {
   if (!UI.quick) quickOpenOn();
   UI.settings = V.settings();
   applySettings(); setChrome(true); armIdle();
-  await show('home');
+  await show(GM_BACK || 'home'); GM_BACK = '';
   if (first) toast('Your encrypted vault is ready');
   if (!UI.quick && !Q.hasPin() && !Q.asked()) setTimeout(() => pinSheet(true), 3200);
   V.dailyBackup().then((f) => f && show(UI.screen === 'security' ? 'security' : UI.screen)).catch(() => {});

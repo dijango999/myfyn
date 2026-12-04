@@ -543,7 +543,7 @@ export function install(ctx) {
     const grp = (title, items) => `<h2>${title}</h2><div class="card list">${items.map(([k, t, d]) => `<button class="row" data-go="${k}"><span class="ic">${ico(k)}</span><span><b>${esc(t)}</b><span class="s">${esc(d)}</span></span><span class="end">${ICON.chev}</span></button>`).join('')}</div>`;
     return `<h1>More</h1>
     ${grp('Life', [['bills', 'Bills, taxes & subscriptions', 'Due dates, renewals, what you pay every month'], ['props', 'Property', 'Homes, rent, deposits, construction'], ['vehicles', 'Vehicles', 'Fuel, running costs, renewals'], ['edu', 'Education', 'Children, schools, fees'], ['claims', 'Company claims', 'Expenses to be reimbursed'], ['zakat', 'Zakat', 'Calculate, pay and keep a record']])}
-    ${grp('Money', [['plan', 'Budgets & goals', 'Monthly limits and savings targets'], ['reports', 'Reports', 'Income, spending, categories, countries, export'], ['categories', 'Categories', 'Add, rename or hide categories']])}
+    ${grp('Money', [['plan', 'Budgets & goals', 'Monthly limits and savings targets'], ['reports', 'Reports', 'Income, spending, categories, countries, export'], ['import', 'Import statement', 'Bank or card CSV, with duplicate check and reconciliation'], ['inbox', 'Financial inbox', 'Bills and receipts found in Gmail'], ['categories', 'Categories', 'Add, rename or hide categories']])}
     ${grp('App', [['services', 'Connected services', 'What is connected, planned or not possible'], ['security', 'Security', 'Lock, PIN, recovery key, backups'], ['settings', 'Settings', 'Currencies, number format, theme']])}`;
   };
   B.more = (root) => root.querySelectorAll('[data-go]').forEach((b) => b.addEventListener('click', () => show(b.dataset.go)));

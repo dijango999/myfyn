@@ -3,6 +3,7 @@
 import * as L from './ledger.js';
 import * as M from './money.js';
 import { install as installAssets } from './assets.js';
+import { install as installImports } from './imports.js';
 import { makeKit, addMonths, uid, COUNTRY_OPTS, CUR_OPTS, today, daysTo, when, tone, sum } from './lifekit.js';
 
 const BILL_CATS = {
@@ -108,7 +109,7 @@ export function install(ctx, fin) {
     { k: 'portal', label: 'Official website (optional)', t: 'text', ph: 'https://…' },
     { k: 'notes', label: 'Notes', t: 'text' },
   ];
-  function billSheet(id, preset = {}) {
+  function billSheet(id, preset = {}, after) {
     const D = fin.load(), cur = id ? get(id) : null;
     const v = cur || { kind: 'bill', fixed: true, cycle: 1, status: 'active', country: 'AE', cur: D.rep, cat: 'other', due: today(), ...preset };
     form({
@@ -118,6 +119,7 @@ export function install(ctx, fin) {
         if (o.portal && !/^https:\/\//i.test(o.portal)) throw new Error('The website must start with https://');
         if (o.cycle != null) o.cycle = Number(o.cycle);
         await put(id || uid('b'), { ...(cur || {}), ...v, ...o, kind: 'bill', cycle: o.cycle });
+        if (after) await after();
         show(id ? 'bill' : 'bills', id ? { id } : {});
       },
     });
@@ -356,7 +358,7 @@ export function install(ctx, fin) {
   // ------------------------------------------------------------------ connected services (feasibility register)
   const REG = [
     ['Microsoft OneDrive', 'Encrypted storage', 'implemented', 'Microsoft Graph, app-folder permission only. Free.'],
-    ['Gmail receipts and invoices', 'Find bills and payment emails', 'planned', 'Gmail API read-only access. Needs Google app verification; background reading is not possible without a server, so it would run when you open the app.'],
+    ['Gmail receipts and invoices', 'Find bills and payment emails', 'implemented', 'Read-only Gmail access (Financial inbox). Needs your own free Google client ID; it checks when you tap Check Gmail, never in the background. Not yet tried against a live Gmail account.'],
     ['UAE bank connections', 'Pull balances and transactions', 'investigating', 'UAE Open Finance is regulated and mostly open to licensed providers. Personal access and cost are not confirmed. Nothing is connected.'],
     ['India bank connections', 'Pull balances and transactions', 'investigating', 'Account Aggregator access is for registered institutions; a personal route is not confirmed. Nothing is connected.'],
     ['DEWA, FEWA, SEWA, Etisalat, du', 'Fetch bills automatically', 'unsupported', 'No public personal API found. Track by hand with due dates, reminders and a link to the official site.'],
@@ -371,5 +373,6 @@ export function install(ctx, fin) {
 
   // ------------------------------------------------------------------ assets (property, vehicles, education)
   const A = installAssets(K);
-  return { screens: { ...S, ...A.screens }, binds: { ...B, ...A.binds } };
+  const I = installImports(ctx, fin, { billSheet });
+  return { screens: { ...S, ...A.screens, ...I.screens }, binds: { ...B, ...A.binds, ...I.binds } };
 }
