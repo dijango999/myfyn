@@ -6,8 +6,10 @@ import * as FX from './fx.js';
 const COUNTRIES = { AE: 'UAE', IN: 'India', OT: 'Other' };
 const TYPE_ICON = { expense: '↗', income: '↙', transfer: '⇄', 'card-payment': '▭', 'loan-payment': '⌂', lend: '→', borrow: '←', refund: '↺', company: '◷', adjustment: '±' };
 
+const LINK_LABEL = (r) => ({ bill: `Bill · ${r.nick || r.provider}`, vehicle: `Vehicle · ${r.name}`, property: `Property · ${r.name}` }[r.kind]);
 export function install(ctx) {
   const { V, show, openSheet, closeSheet, toast, esc, ICON, ask, UI } = ctx;
+  let lifeBlock = null;
   const F = { rates: null, country: 'all', month: M.todayISO().slice(0, 7), type: '', q: '', period: 1, draft: null };
 
   // ------------------------------------------------------------------ data
@@ -110,12 +112,14 @@ export function install(ctx) {
       ${nw.savings ? `<button class="tile" data-go="accounts"><small>Savings & deposits</small><b>${money(nw.savings, D.rep, { short: true })}</b></button>` : ''}
     </div>`}
     ${up.length ? `<h2>Coming up</h2><div class="card list">${up.map((u) => `<button class="row" data-acct="${esc(u.account)}"><span class="ic ${L.daysBetween(M.todayISO(), u.date) <= 3 ? 'bad' : 'warn'}">${ICON.history}</span><span><b>${esc(u.label)}</b><span class="s">${esc(dayLabel(u.date))}${u.min ? ` · minimum ${esc(M.fmt(u.min, u.currency))}` : ''}</span></span><span class="end">${money(u.amount, u.currency)}</span></button>`).join('')}</div>` : ''}
+    ${lifeBlock?.(D) || ''}
     ${bud.length ? `<h2>Budgets this month</h2><div class="card">${bud.map((b) => `<div class="bud"><div class="r"><b>${esc(b.budget.category ? catName(D)(b.budget.category) : 'All spending')}</b><span class="${b.pct > 1 ? 'bad' : b.pct > 0.85 ? 'warn' : 'small'}">${money(b.spent, b.budget.currency)} of ${money(b.budget.amount, b.budget.currency)}</span></div><span class="track"><i style="width:${Math.min(100, b.pct * 100)}%;background:${b.pct > 1 ? 'var(--red)' : b.pct > 0.85 ? 'var(--gold)' : 'var(--emerald)'}"></i></span></div>`).join('')}</div>` : ''}
     ${D.tx.length ? `<h2>Recent</h2><div class="card list">${D.tx.slice(0, 6).map((t) => txLine(D, t)).join('')}</div>` : ''}`;
   };
   B.home = (root) => {
     bindSeg(root, 'country', (v) => { F.country = v; show('home'); });
     root.querySelectorAll('[data-go]').forEach((b) => b.addEventListener('click', () => show(b.dataset.go)));
+    root.querySelectorAll('[data-due]').forEach((b) => b.addEventListener('click', () => show(b.dataset.due, { id: b.dataset.id })));
     root.querySelectorAll('[data-acct]').forEach((b) => b.addEventListener('click', () => show('account', { id: b.dataset.acct })));
     bindTxRows(root);
     ctx.roll(root.querySelector('[data-roll]'));
@@ -340,6 +344,7 @@ export function install(ctx) {
     ${t.type === 'company' ? `<div class="field"><label for="proj">Project</label><input id="proj" value="${esc(t.project || '')}" autocomplete="off"></div>` : ''}
     <div class="grid2"><div class="field"><label for="member">Family member</label><input id="member" value="${esc(t.member || '')}" autocomplete="off" placeholder="optional"></div><div class="field"><label for="ref">Reference</label><input id="ref" value="${esc(t.reference || '')}" autocomplete="off" placeholder="optional"></div></div>
     <div class="field"><label for="notes">Notes</label><input id="notes" value="${esc(t.notes || '')}" autocomplete="off"></div>
+    ${(() => { const o = Object.entries(V.records('life')).filter(([, r]) => LINK_LABEL(r)); return o.length ? `<div class="field"><label for="link">Linked to (optional)</label><select id="link"><option value="">—</option>${o.map(([id, r]) => `<option value="${esc(id)}" ${t.link === id ? 'selected' : ''}>${esc(LINK_LABEL(r))}</option>`).join('')}</select><span class="hint">Shows this payment in that bill, vehicle or property's history. It is still counted once.</span></div>` : ''; })()}
     <p class="err" id="err"></p>
     <div class="btn-row"><button class="btn primary wide" id="save">${p.id ? 'Save changes' : 'Save'}</button>${p.id ? '<button class="btn wide danger" id="del">Delete</button>' : ''}</div>`;
   };
@@ -396,7 +401,7 @@ export function install(ctx) {
         if ($('#fee')) { const f = $('#fee').value ? M.toMinor($('#fee').value, cur) : 0; if (Number.isNaN(f)) return err('Check the fee.'); if (f) t.fee = f; }
         if ($('#prin')) { const pr = M.toMinor($('#prin').value || '0', cur), it = M.toMinor($('#int').value || '0', cur); if (Number.isNaN(pr) || Number.isNaN(it)) return err('Check principal and interest.'); t.principal = pr; t.interest = it; }
         t.country = $('#country')?.value || a?.country;
-        for (const [k, s] of [['merchant', '#merch'], ['project', '#proj'], ['member', '#member'], ['reference', '#ref'], ['notes', '#notes']]) { const v = $(s)?.value.trim(); if (v) t[k] = v; }
+        for (const [k, s] of [['merchant', '#merch'], ['project', '#proj'], ['member', '#member'], ['reference', '#ref'], ['notes', '#notes'], ['link', '#link']]) { const v = $(s)?.value.trim(); if (v) t[k] = v; }
         const bad = L.validate(t, acc); if (bad) return err(bad);
         $('#save').disabled = true;
         await saveTx(t, p.id ? { id: p.id, doc: p.doc } : null);
@@ -533,8 +538,14 @@ export function install(ctx) {
   };
 
   // ---- more
-  S.more = async () => `<h1>More</h1><div class="card list">
-    ${[['plan', 'Budgets & goals', 'Monthly limits and savings targets'], ['reports', 'Reports', 'Income, spending, categories, countries, export'], ['categories', 'Categories', 'Add, rename or hide categories'], ['security', 'Security', 'Lock, Face ID, recovery key, backups'], ['settings', 'Settings', 'Currencies, number format, theme']].map(([k, t, s]) => `<button class="row" data-go="${k}"><span class="ic">${ICON[k === 'security' ? 'shield' : k === 'settings' ? 'user' : k === 'reports' ? 'spark' : 'history']}</span><span><b>${esc(t)}</b><span class="s">${esc(s)}</span></span><span class="end">${ICON.chev}</span></button>`).join('')}</div>`;
+  S.more = async () => {
+    const ico = (k) => ICON[{ security: 'shield', settings: 'user', reports: 'spark' }[k] || 'history'];
+    const grp = (title, items) => `<h2>${title}</h2><div class="card list">${items.map(([k, t, d]) => `<button class="row" data-go="${k}"><span class="ic">${ico(k)}</span><span><b>${esc(t)}</b><span class="s">${esc(d)}</span></span><span class="end">${ICON.chev}</span></button>`).join('')}</div>`;
+    return `<h1>More</h1>
+    ${grp('Life', [['bills', 'Bills, taxes & subscriptions', 'Due dates, renewals, what you pay every month'], ['props', 'Property', 'Homes, rent, deposits, construction'], ['vehicles', 'Vehicles', 'Fuel, running costs, renewals'], ['edu', 'Education', 'Children, schools, fees'], ['claims', 'Company claims', 'Expenses to be reimbursed'], ['zakat', 'Zakat', 'Calculate, pay and keep a record']])}
+    ${grp('Money', [['plan', 'Budgets & goals', 'Monthly limits and savings targets'], ['reports', 'Reports', 'Income, spending, categories, countries, export'], ['categories', 'Categories', 'Add, rename or hide categories']])}
+    ${grp('App', [['services', 'Connected services', 'What is connected, planned or not possible'], ['security', 'Security', 'Lock, PIN, recovery key, backups'], ['settings', 'Settings', 'Currencies, number format, theme']])}`;
+  };
   B.more = (root) => root.querySelectorAll('[data-go]').forEach((b) => b.addEventListener('click', () => show(b.dataset.go)));
 
   S.categories = async () => {
@@ -563,5 +574,5 @@ export function install(ctx) {
     root.querySelectorAll('[data-add]').forEach((b) => b.addEventListener('click', () => sheet(null, b.dataset.add)));
   };
 
-  return { screens: S, binds: B, refreshRates: () => { F.rates = null; } };
+  return { screens: S, binds: B, refreshRates: () => { F.rates = null; }, api: { saveTx, load, ready, catName, setLifeBlock: (f) => { lifeBlock = f; } } };
 }

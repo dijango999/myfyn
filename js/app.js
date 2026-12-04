@@ -7,6 +7,7 @@ import { intro, press, enter, toastIn, sheetIn, sheetOut, motionOK } from './mot
 import * as M from './money.js';
 import * as Q from './quick.js';
 import * as Dev from './device.js';
+import { install as installLife } from './life.js';
 import { install as installFinance } from './finance.js';
 
 const DEFAULT_HINT = 'Check your Gmail for the email "MyFin Recovery Code".';
@@ -129,7 +130,7 @@ document.addEventListener('visibilitychange', () => {
 
 // ------------------------------------------------------------------ screens
 const HISTORY = [];
-const TAB_OF = { account: 'accounts', 'acct-edit': 'accounts', loan: 'accounts', plan: 'more', reports: 'more', categories: 'more', security: 'more', settings: 'more' };
+const TAB_OF = { account: 'accounts', 'acct-edit': 'accounts', loan: 'accounts', plan: 'more', reports: 'more', categories: 'more', security: 'more', settings: 'more', bills: 'more', bill: 'more', claims: 'more', zakat: 'more', zrec: 'more', services: 'more', props: 'more', prop: 'more', vehicles: 'more', vehicle: 'more', edu: 'more', child: 'more' };
 async function show(name, params = {}, { push = true } = {}) {
   if (push && UI.screen && UI.screen !== name) HISTORY.push([UI.screen, UI.params]);
   if (HISTORY.length > 30) HISTORY.shift();
@@ -137,12 +138,12 @@ async function show(name, params = {}, { push = true } = {}) {
   const tab = TAB_OF[name] || name;
   document.querySelectorAll('.tab').forEach((t) => { if (t.dataset.go === tab) t.setAttribute('aria-current', 'page'); else t.removeAttribute('aria-current'); });
   let html;
-  try { html = await (SCREENS[name] || FIN.screens[name])(params); }
+  try { html = await (SCREENS[name] || FIN.screens[name] || LIFE.screens[name])(params); }
   catch (e) { html = `<div class="card"><b class="bad">Couldn't open this screen</b><p class="small">${esc(e.message)}</p></div>`; }
   if (UI.screen !== name) return; // a newer navigation won
   view.innerHTML = html;
   view.querySelectorAll('.btn, button.row, .seg button, .chip, .tile, .link, .bud').forEach(press);
-  if (BIND[name]) BIND[name](params); else FIN.binds[name]?.(view, params);
+  if (BIND[name]) BIND[name](params); else (FIN.binds[name] || LIFE.binds[name])?.(view, params);
   enter(view);
   scrollTo({ top: 0 });
 }
@@ -289,7 +290,7 @@ const SCREENS = {
       <div class="field"><label>Hide amounts when opening</label>${seg('hideAmounts', [['false', 'Show'], ['true', 'Hide']])}</div>
       <div class="field"><label>Lock after</label>${seg('lockMinutes', [['1', '1 min'], ['5', '5 min'], ['10', '10 min'], ['15', '15 min']])}</div>
     </div>
-    <p class="small" style="text-align:center">MyFin ${CONFIG.version} · phase 2</p>`;
+    <p class="small" style="text-align:center">MyFin ${CONFIG.version} · phase 3</p>`;
   },
 };
 
@@ -390,6 +391,7 @@ const BIND = {
 };
 
 const FIN = installFinance({ V, show, openSheet, closeSheet, toast, esc, ICON, ask, UI, who: A.who, back, roll });
+const LIFE = installLife({ V, show, openSheet, closeSheet, toast, esc, ICON, ask, UI, back }, FIN.api);
 
 async function busy(text, fn, back) {
   UI.busy = true;

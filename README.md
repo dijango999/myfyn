@@ -27,3 +27,6 @@ Tests: `node tests/ledger.test.mjs`, `python3 tests/run.py`, `python3 tests/phas
 Master password once per device; then a 4-digit PIN. The vault key is kept on the device locked by the PIN (Argon2id) and a non-extractable device key; 5 wrong PINs delete it. Wide screens (Mac) get a sidebar layout and centred dialogs.
 
 Tests: `python3 tests/pin.py`, `python3 tests/rt.py` as well.
+
+## Phase 3 (v0.3.x)
+Bills, taxes and subscriptions (due dates, mark paid, attach an existing payment, recurring-payment suggestions), company claims with reimbursements, Zakat (worked calculation, saved records, payments, manual gold amount), property, vehicles (fuel economy, running costs, renewals), education (children, fees, part payments), and a plain connected-services register. Payments are ordinary transactions linked with `link`, so nothing is counted twice. Test: `python3 tests/phase3.py`.
