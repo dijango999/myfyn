@@ -91,6 +91,14 @@ export async function unlockWithPasskey() {
   await useDataKey(await C.unlockWithPasskey(k.wraps.passkeys)); await log('unlock-passkey', `Unlocked with ${C.bioName()}`);
 }
 
+export const dataKeyRaw = () => S.dk?.raw || null;
+/** Opens the vault with a data key recovered from this device's PIN record. */
+export async function unlockWithDeviceKey(raw) {
+  await (S.keyring || loadKeyring());
+  try { await useDataKey(raw); } catch { lock(); throw new Error('This device\'s saved PIN no longer matches the vault. Use the master password.'); }
+  await log('unlock-pin', 'Unlocked with PIN');
+}
+
 /** Clears every key and every decrypted value from memory. */
 export function lock() {
   if (S.dk) C.zero(S.dk.raw);

@@ -35,13 +35,13 @@ export async function updateApp() {
 }
 
 /** Full-screen PIN gate. onUnlock() on success; onFail() after 5 wrong tries or "use master password". */
-export function showPinLock({ onUnlock, onFail, mark }) {
+export function showPinLock({ onUnlock, onFail, mark, verify, title = 'Enter your PIN', cancelText = 'Use master password' }) {
   if (document.getElementById('pinlock')) return;
   const el = document.createElement('div'); el.id = 'pinlock'; el.setAttribute('role', 'dialog'); el.setAttribute('aria-label', 'Enter PIN');
   const keys = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '', '0', '⌫'];
-  el.innerHTML = `<img src="${mark}" alt="" class="pl-mark"><h2>Enter your PIN</h2><div class="pl-dots" id="pld"><i></i><i></i><i></i><i></i></div><p class="err" id="plerr" role="alert"></p>
+  el.innerHTML = `<img src="${mark}" alt="" class="pl-mark"><h2>${title}</h2><div class="pl-dots" id="pld"><i></i><i></i><i></i><i></i></div><p class="err" id="plerr" role="alert"></p>
     <div class="pl-pad">${keys.map((k) => k ? `<button type="button" class="pl-k" data-k="${k}" aria-label="${k === '⌫' ? 'Delete' : k}">${k}</button>` : '<span></span>').join('')}</div>
-    <button type="button" class="btn" id="pluse">Use master password</button>`;
+    <button type="button" class="btn" id="pluse">${cancelText}</button>`;
   document.body.appendChild(el);
   let v = '', tries = 0, busy = false;
   const dots = () => el.querySelectorAll('#pld i').forEach((d, i) => d.classList.toggle('on', i < v.length));
@@ -51,10 +51,13 @@ export function showPinLock({ onUnlock, onFail, mark }) {
     if (k === '⌫') v = v.slice(0, -1); else if (v.length < 4) v += k;
     dots(); if (v.length < 4) return;
     busy = true;
-    if (await checkPin(v)) { close(); onUnlock(); return; }
+    const pin = v; let res = false, leftOv = null;
+    try { res = await (verify ? verify(pin) : checkPin(pin)); } catch (e) { if (e.code === 'wrong') { leftOv = e.left; } else { v = ''; dots(); el.querySelector('#plerr').textContent = e.message || 'Could not unlock'; if (e.code === 'gone') { close(); onFail(e.message); return; } busy = false; return; } }
+    if (res) { close(); onUnlock(pin); return; }
     tries++; v = ''; dots(); el.classList.remove('shake'); void el.offsetWidth; el.classList.add('shake'); navigator.vibrate?.(60);
-    if (tries >= 5) { close(); onFail(); return; }
-    el.querySelector('#plerr').textContent = `Wrong PIN — ${5 - tries} ${5 - tries === 1 ? 'try' : 'tries'} left`; busy = false;
+    const left = leftOv != null ? leftOv : 5 - tries;
+    if (left <= 0) { close(); onFail('wrong'); return; }
+    el.querySelector('#plerr').textContent = `Wrong PIN — ${left} ${left === 1 ? 'try' : 'tries'} left`; busy = false;
   }
   const onKey = (e) => { if (/^\d$/.test(e.key) || e.key === 'Backspace') push(e.key === 'Backspace' ? '⌫' : e.key); };
   addEventListener('keydown', onKey);

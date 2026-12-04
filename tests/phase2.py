@@ -84,7 +84,7 @@ def main():
             ok('net worth on dashboard', f'AED {abs(nw):,.2f}' in home and ('−' if nw < 0 else '') in home, (nw, home[:200]))
             ok('this month spending excludes transfers and card payment', 'Spent in' in home)
             ok('upcoming shows card due and EMI', 'EMI' in home and 'payment due' in home or 'EMI' in home)
-            A.screenshot(path='/tmp/p2_home.png', full_page=True)
+            A.screenshot(path='/tmp/p2_home.png', full_page=True); A.set_viewport_size({'width': 1440, 'height': 900}); A.wait_for_timeout(400); A.screenshot(path='/tmp/p2_desktop.png'); A.set_viewport_size({'width': 390, 'height': 844}); A.wait_for_timeout(300)
             # country filter
             A.click('[data-seg=country] [data-v=IN]'); A.wait_for_timeout(1200)
             ok('India filter shows only Indian accounts', '2,173.91' in A.inner_text('.hero') or '2,173' in A.inner_text('.hero'), A.inner_text('.hero'))

@@ -22,3 +22,8 @@ See [SETUP.md](SETUP.md) for setup and recovery, and `tests/run.py` for the auto
 Ledger engine (double-entry style postings, transfers/card payments/EMI handled correctly), dashboard, accounts, cards, loans with prepayment calculator, lending, budgets, goals, reports and CSV export (formula-safe). Themed with the MyFin graphite/orange identity.
 
 Tests: `node tests/ledger.test.mjs`, `python3 tests/run.py`, `python3 tests/phase2.py` (synthetic data only).
+
+## Unlocking and layout
+Master password once per device; then a 4-digit PIN. The vault key is kept on the device locked by the PIN (Argon2id) and a non-extractable device key; 5 wrong PINs delete it. Wide screens (Mac) get a sidebar layout and centred dialogs.
+
+Tests: `python3 tests/pin.py`, `python3 tests/rt.py` as well.

@@ -6,6 +6,7 @@ import * as C from './crypto.js';
 import { intro, press, enter, toastIn, sheetIn, sheetOut, motionOK } from './motion.js';
 import * as M from './money.js';
 import * as Q from './quick.js';
+import * as Dev from './device.js';
 import { install as installFinance } from './finance.js';
 
 const DEFAULT_HINT = 'Check your Gmail for the email "MyFin Recovery Code".';
@@ -116,7 +117,7 @@ function autoLock() {
   if (!Q.hasPin()) return V.lock();
   if (closePin) return;
   clearTimeout(idleT);
-  closePin = Q.showPinLock({ mark: 'assets/mark.png', onUnlock: () => { closePin = null; clearTimeout(hardT); armIdle(); }, onFail: () => { closePin = null; V.lock(); } });
+  closePin = Q.showPinLock({ mark: 'assets/mark.png', onUnlock: async (pin) => { closePin = null; clearTimeout(hardT); armIdle(); if (pin && !(await Dev.has())) Dev.save(V.dataKeyRaw(), pin).catch(() => {}); }, onFail: (why) => { closePin = null; UI.noPad = true; if (why) Dev.clear(); V.lock(); } });
   clearTimeout(hardT); hardT = setTimeout(() => V.lock(), 30 * 60e3);
 }
 function armIdle() { clearTimeout(idleT); if (V.isUnlocked() && !closePin) idleT = setTimeout(() => { if (!V.hasUnsaved()) autoLock(); else armIdle(); }, lockMinutes() * 60e3); }
@@ -244,7 +245,7 @@ const SCREENS = {
       <button class="row" data-act="rk-new"><span class="ic">${ICON.key}</span><span><b>Make a new recovery key</b><span class="s">The old key stops working</span></span><span class="end">${ICON.chev}</span></button>
     </div>
     <h2>Quick PIN</h2>
-    <p class="small">A 4-digit PIN covers the screen after a pause, instead of asking for the master password. A fresh start of the app, 5 wrong PINs, or 30 minutes still need the master password.</p>
+    <p class="small">With a 4-digit PIN, MyFin opens on this phone without the master password, even after the app restarts. The vault key is kept on the phone locked by your PIN and a device-only key. 5 wrong PINs delete it and the master password is needed again.</p>
     <div class="card list">
       <button class="row" data-act="pin-set"><span class="ic ${Q.hasPin() ? 'ok' : ''}">${Q.hasPin() ? ICON.check : ICON.plus}</span><span><b>${Q.hasPin() ? 'Change PIN' : 'Set a 4-digit PIN'}</b><span class="s">${Q.hasPin() ? 'On for this device' : 'Off'}</span></span><span class="end">${ICON.chev}</span></button>
       ${Q.hasPin() ? `<button class="row" data-act="pin-off"><span class="ic bad">${ICON.out}</span><span><b>Turn PIN off</b><span class="s">Back to the master password every time</span></span><span class="end">${ICON.chev}</span></button>` : ''}
@@ -341,6 +342,13 @@ const BIND = {
     $('#go').addEventListener('click', go);
     $('#pw').addEventListener('keydown', (e) => { if (e.key === 'Enter') go(); });
     $('#rec').addEventListener('click', () => show('recover'));
+    if (UI.noPad) UI.noPad = false;
+    else Dev.has().then((h) => {
+      if (!h || UI.screen !== 'unlock' || document.getElementById('pinlock')) return;
+      Q.showPinLock({ mark: 'assets/mark.png', title: 'Enter your PIN', cancelText: 'Use master password',
+        verify: async (pin) => { const raw = await Dev.unlock(pin); await V.unlockWithDeviceKey(raw); return true; },
+        onUnlock: () => afterUnlock(), onFail: (msg) => { const e = $('#err'); if (e) e.textContent = msg ? 'Too many wrong PINs. Enter the master password.' : ''; } });
+    });
     $('#bio')?.addEventListener('click', async () => {
       try { await V.unlockWithPasskey(); await afterUnlock(); } catch (e) { if (e.name !== 'NotAllowedError') $('#err').textContent = e.message; }
     });
@@ -402,7 +410,7 @@ async function busy(text, fn, back) {
 
 function pinSheet(intro = false) {
   Q.markAsked();
-  openSheet(`<h2>${intro ? 'Set a quick PIN?' : 'Quick PIN'}</h2><p class="lead">${intro ? 'You typed the master password once. A 4-digit PIN can reopen MyFin after a pause on this device.' : 'Choose 4 digits.'}</p>
+  openSheet(`<h2>${intro ? 'Set a quick PIN?' : 'Quick PIN'}</h2><p class="lead">${intro ? 'You typed the master password once. With a 4-digit PIN, MyFin opens on this phone without it from now on.' : 'Choose 4 digits.'}</p>
     <div class="field"><label for="pn1">PIN</label><input class="pin-in" id="pn1" type="password" inputmode="numeric" pattern="[0-9]*" maxlength="4" autocomplete="off"></div>
     <div class="field"><label for="pn2">Again</label><input class="pin-in" id="pn2" type="password" inputmode="numeric" pattern="[0-9]*" maxlength="4" autocomplete="off"></div><p class="err" id="pnerr"></p>
     <div class="btn-row"><button class="btn primary wide" id="pdo">Save PIN</button><button class="btn wide" id="px">${intro ? 'Not now' : 'Cancel'}</button></div>`, (b) => {
@@ -411,7 +419,7 @@ function pinSheet(intro = false) {
       const a = $('#pn1', b).value, c = $('#pn2', b).value;
       if (!Q.validPin(a)) { $('#pnerr', b).textContent = 'Use exactly 4 digits.'; return; }
       if (a !== c) { $('#pnerr', b).textContent = 'The two PINs differ.'; return; }
-      await Q.setPin(a); closeSheet(); toast('PIN is on for this device'); if (UI.screen === 'security') show('security');
+      await Q.setPin(a); await Dev.save(V.dataKeyRaw(), a); closeSheet(); toast('PIN is on for this device'); if (UI.screen === 'security') show('security');
     });
   });
 }
@@ -429,7 +437,7 @@ async function afterUnlock(first = false) {
 const actions = {
   lock: () => V.lock(),
   'pin-set'() { pinSheet(); },
-  async 'pin-off'() { if (await ask({ title: 'Turn PIN off?', text: 'The master password (or Face ID) will be needed after each pause.', ok: 'Turn off', danger: true })) { Q.clearPin(); toast('PIN is off'); show('security'); } },
+  async 'pin-off'() { if (await ask({ title: 'Turn PIN off?', text: 'The master password (or Face ID) will be needed after each pause.', ok: 'Turn off', danger: true })) { Q.clearPin(); await Dev.clear(); toast('PIN is off'); show('security'); } },
   async backup() {
     try { await V.backupNow('manual'); toast('Backup saved'); show('security'); } catch (e) { toast(e.message); }
   },
@@ -512,7 +520,7 @@ const actions = {
   },
   async signout() {
     if (!await ask({ title: 'Sign out of MyFin?', text: 'MyFin locks and you sign out of Microsoft in this browser. Your data stays in OneDrive.', ok: 'Sign out', danger: true })) return;
-    V.lock(); A.signOut({ everywhere: true });
+    await Dev.clear(); Q.clearPin(); V.lock(); A.signOut({ everywhere: true });
   },
 };
 
