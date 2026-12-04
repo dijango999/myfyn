@@ -39,3 +39,19 @@ export async function unlock(pin) {
     throw Object.assign(new Error('Wrong PIN'), { code: 'wrong', left });
   }
 }
+
+// ---- "Open without unlocking" (temporary convenience, on request). The vault key is kept on this device
+// locked only by a non-extractable device key, so the app opens with no password or PIN until it is turned off.
+const OPEN = 'open';
+export async function openSave(dkRaw) {
+  const deviceKey = await crypto.subtle.generateKey({ name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const ct = await crypto.subtle.encrypt({ name: 'AES-GCM', iv, additionalData: new TextEncoder().encode('myfyn:dk:open') }, deviceKey, dkRaw);
+  await tx('readwrite', (s) => s.put({ v: 1, deviceKey, iv: C.b64(iv), ct: C.b64(ct) }, OPEN));
+}
+export const openHas = async () => !!(await tx('readonly', (s) => s.get(OPEN)).catch(() => null));
+export const openClear = () => tx('readwrite', (s) => s.delete(OPEN)).catch(() => {});
+export async function openKey() {
+  const r = await tx('readonly', (s) => s.get(OPEN)); if (!r) throw new Error('not set');
+  return new Uint8Array(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: C.unb64(r.iv), additionalData: new TextEncoder().encode('myfyn:dk:open') }, r.deviceKey, C.unb64(r.ct)));
+}

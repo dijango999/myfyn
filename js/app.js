@@ -88,7 +88,7 @@ function setChrome(unlocked) {
   if (!unlocked) document.body.classList.remove('hide-amounts');
 }
 document.querySelectorAll('.tab').forEach((t) => t.addEventListener('click', () => show(t.dataset.go)));
-$('#lockBtn').addEventListener('click', () => autoLock());
+$('#lockBtn').addEventListener('click', () => { if (UI.quick) { UI.noQuick = true; V.lock(); } else autoLock(); });
 $('#refreshBtn').addEventListener('click', async () => {
   if (!await ask({ title: 'Update MyFin?', text: 'Loads the newest version of the app. You will sign in and unlock again.', ok: 'Update' })) return;
   if (V.isUnlocked() && V.hasUnsaved()) { try { await V.flush(); } catch { toast('Wait — changes are not saved yet.'); return; } }
@@ -114,7 +114,7 @@ const lockMinutes = () => +(UI.settings?.lockMinutes || CONFIG.lockAfterMinutes)
 let closePin = null, hardT = null;
 /** With a quick PIN set the screen is covered by the PIN pad; otherwise (or after 30 min) the vault locks fully. */
 function autoLock() {
-  if (!V.isUnlocked()) return;
+  if (!V.isUnlocked() || UI.quick) return;
   if (!Q.hasPin()) return V.lock();
   if (closePin) return;
   clearTimeout(idleT);
@@ -245,6 +245,9 @@ const SCREENS = {
       <button class="row" data-act="rk-hint"><span class="ic">${ICON.history}</span><span><b>Recovery key reminder</b><span class="s">${esc(recoveryHint())}</span></span><span class="end">${ICON.chev}</span></button>
       <button class="row" data-act="rk-new"><span class="ic">${ICON.key}</span><span><b>Make a new recovery key</b><span class="s">The old key stops working</span></span><span class="end">${ICON.chev}</span></button>
     </div>
+    <h2>Quick open</h2>
+    <p class="small">For now MyFin opens on this device with no password or PIN. Anyone who can use this browser can open it. Turn it off to ask for the master password (or PIN) again.</p>
+    <div class="card list"><button class="row" data-act="quick-tog"><span class="ic ${UI.quick ? 'warn' : 'ok'}">${UI.quick ? ICON.history : ICON.check}</span><span><b>${UI.quick ? 'Open without password or PIN: On' : 'Open without password or PIN: Off'}</b><span class="s">${UI.quick ? 'Tap to turn off and require the master password' : 'Tap to turn on for this device'}</span></span><span class="end">${ICON.chev}</span></button></div>
     <h2>Quick PIN</h2>
     <p class="small">With a 4-digit PIN, MyFin opens on this phone without the master password, even after the app restarts. The vault key is kept on the phone locked by your PIN and a device-only key. 5 wrong PINs delete it and the master password is needed again.</p>
     <div class="card list">
@@ -343,7 +346,12 @@ const BIND = {
     $('#go').addEventListener('click', go);
     $('#pw').addEventListener('keydown', (e) => { if (e.key === 'Enter') go(); });
     $('#rec').addEventListener('click', () => show('recover'));
-    if (UI.noPad) UI.noPad = false;
+    Dev.openHas().then(async (h) => {
+      if (!h || UI.noQuick) return;
+      try { await V.unlockWithDeviceKey(await Dev.openKey()); UI.quick = true; await afterUnlock(); }
+      catch { await Dev.openClear(); const e = $('#err'); if (e) e.textContent = 'Quick open stopped working here. Enter the master password.'; }
+    });
+    if (UI.noPad || UI.noQuick) UI.noPad = false;
     else Dev.has().then((h) => {
       if (!h || UI.screen !== 'unlock' || document.getElementById('pinlock')) return;
       Q.showPinLock({ mark: 'assets/mark.png', title: 'Enter your PIN', cancelText: 'Use master password',
@@ -426,18 +434,28 @@ function pinSheet(intro = false) {
   });
 }
 
+async function quickOpenOn() {
+  try { if (localStorage.getItem('myfyn.quickOff') === '1') return; if (!await Dev.openHas()) await Dev.openSave(V.dataKeyRaw()); UI.quick = true; } catch {}
+}
 async function afterUnlock(first = false) {
+  UI.noQuick = false;
+  if (!UI.quick) quickOpenOn();
   UI.settings = V.settings();
   applySettings(); setChrome(true); armIdle();
   await show('home');
   if (first) toast('Your encrypted vault is ready');
-  if (!Q.hasPin() && !Q.asked()) setTimeout(() => pinSheet(true), 3200);
+  if (!UI.quick && !Q.hasPin() && !Q.asked()) setTimeout(() => pinSheet(true), 3200);
   V.dailyBackup().then((f) => f && show(UI.screen === 'security' ? 'security' : UI.screen)).catch(() => {});
 }
 
 // ------------------------------------------------------------------ actions (security screen)
 const actions = {
-  lock: () => V.lock(),
+  lock: () => { UI.noQuick = true; V.lock(); },
+  async 'quick-tog'() {
+    if (UI.quick) { try { localStorage.setItem('myfyn.quickOff', '1'); } catch {} await Dev.openClear(); UI.quick = false; toast('Quick open is off. The master password is needed next time.'); }
+    else { try { localStorage.removeItem('myfyn.quickOff'); } catch {} await Dev.openSave(V.dataKeyRaw()); UI.quick = true; toast('Quick open is on for this device'); }
+    show('security');
+  },
   'pin-set'() { pinSheet(); },
   async 'pin-off'() { if (await ask({ title: 'Turn PIN off?', text: 'The master password (or Face ID) will be needed after each pause.', ok: 'Turn off', danger: true })) { Q.clearPin(); await Dev.clear(); toast('PIN is off'); show('security'); } },
   async backup() {
@@ -522,7 +540,7 @@ const actions = {
   },
   async signout() {
     if (!await ask({ title: 'Sign out of MyFin?', text: 'MyFin locks and you sign out of Microsoft in this browser. Your data stays in OneDrive.', ok: 'Sign out', danger: true })) return;
-    await Dev.clear(); Q.clearPin(); V.lock(); A.signOut({ everywhere: true });
+    await Dev.clear(); await Dev.openClear(); Q.clearPin(); V.lock(); A.signOut({ everywhere: true });
   },
 };
 
