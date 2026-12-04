@@ -13,14 +13,6 @@ const ls = { get: (k) => { try { return localStorage.getItem(k); } catch { retur
 const mb = (bytes) => (bytes < 1024 * 1024 ? `${Math.max(1, Math.round(bytes / 1024))} KB` : `${(bytes / 1048576).toFixed(1)} MB`);
 const ago = (iso) => { if (!iso) return 'never'; const h = (Date.now() - Date.parse(iso)) / 36e5; return h < 1 ? 'within the hour' : h < 36 ? `${Math.round(h)} hours ago` : `${Math.round(h / 24)} days ago`; };
 
-// Things MyFin cannot connect to, kept as a plain register so nothing is implied.
-const NOT_CONNECTED = [
-  ['UAE bank connections', 'investigating', 'UAE Open Finance is regulated and mostly open to licensed providers. Personal access and cost are not confirmed. Use Import statement instead.'],
-  ['India bank connections', 'investigating', 'Account Aggregator access is for registered institutions; a personal route is not confirmed. Use Import statement instead.'],
-  ['DEWA, FEWA, SEWA, Etisalat, du', 'not possible', 'No public personal API. Track them in Bills; the Gmail inbox can pick up their bill emails.'],
-  ['KSEB and Kerala government taxes', 'not possible', 'No personal API. Track them in Bills; MyFin never stores portal passwords.'],
-  ['Push notifications from MyFin', 'not planned', 'They would need a server of MyFin\'s own (cost, and one more place holding data). Calendar reminders below do the same job with your phone\'s Calendar.'],
-];
 
 export function install(K) {
   const { V, show, esc, ICON, toast, ask, fin, crumb } = K;
@@ -39,16 +31,15 @@ export function install(K) {
     const who = AU.who(), fam = V.records('family').cfg || null;
     const gmailId = V.settings().gmailClientId;
     const live = [
-      row('ok', 'Microsoft OneDrive', [`Encrypted storage · <b>connected</b>${who?.username ? ` as ${esc(who.username)}` : ''}`, 'Access: only OneDrive › Apps › MyFyn. Cost: free (counts toward your OneDrive storage).']),
-      row(G.connected() ? 'ok' : gmailId ? 'warn' : '', 'Gmail bills and receipts', [`Read-only · <b>${G.connected() ? 'connected for this session' : gmailId ? 'set up, not connected now' : 'not set up'}</b>`, 'Checks only when you tap Check Gmail. Cost: free (your own Google client ID).'], G.connected() ? '<button class="btn sm" data-off="gmail">Disconnect</button>' : '<button class="btn sm" data-go="inbox">Open</button>'),
-      row(AU.goldGranted() ? 'ok' : '', 'My Gold', [`Final gold Zakat amount · <b>${AU.goldGranted() ? 'connected (read-only)' : 'not connected'}</b>`, 'Reads one small file My Gold publishes. Cost: free.'], AU.goldGranted() ? '<button class="btn sm" data-off="gold">Disconnect</button>' : '<button class="btn sm" data-go="zakat">Open</button>'),
-      row(fam?.code ? (AU.familyGranted() ? 'ok' : 'warn') : '', 'Family companion', [`Expenses recorded by ${esc(fam?.name || 'your family')} · <b>${fam?.code ? (AU.familyGranted() ? `connected, last checked ${esc(ago(fam.checked))}` : 'paired, read access not given') : 'not set up'}</b>`, 'Reads sealed entries from a folder shared with you. Cost: free.'], fam?.code && AU.familyGranted() ? '<button class="btn sm" data-off="family">Disconnect</button>' : '<button class="btn sm" data-go="family">Open</button>'),
-      row('ok', 'Exchange rates', ['Public daily rates (no account, no personal data sent) · <b>on</b>', 'Cost: free.']),
+      row('ok', 'Microsoft OneDrive', [`Encrypted storage · <span class="st">connected</span>${who?.username ? ` as ${esc(who.username)}` : ''}`, 'Access: only OneDrive › Apps › MyFyn. Cost: free (counts toward your OneDrive storage).']),
+      row(G.connected() ? 'ok' : gmailId ? 'warn' : '', 'Gmail bills and receipts', [`Read-only · <span class="st">${G.connected() ? 'connected for this session' : gmailId ? 'set up, not connected now' : 'not set up'}</span>`, 'Checks only when you tap Check Gmail. Cost: free (your own Google client ID).'], G.connected() ? '<button class="btn sm" data-off="gmail">Disconnect</button>' : '<button class="btn sm" data-go="inbox">Open</button>'),
+      row(AU.goldGranted() ? 'ok' : '', 'My Gold', [`Final gold Zakat amount · <span class="st">${AU.goldGranted() ? 'connected (read-only)' : 'not connected'}</span>`, 'Reads one small file My Gold publishes. Cost: free.'], AU.goldGranted() ? '<button class="btn sm" data-off="gold">Disconnect</button>' : '<button class="btn sm" data-go="zakat">Open</button>'),
+      row(fam?.code ? (AU.familyGranted() ? 'ok' : 'warn') : '', 'Family companion', [`Expenses recorded by ${esc(fam?.name || 'your family')} · <span class="st">${fam?.code ? (AU.familyGranted() ? `connected, last checked ${esc(ago(fam.checked))}` : 'paired, read access not given') : 'not set up'}</span>`, 'Reads sealed entries from a folder shared with you. Cost: free.'], fam?.code && AU.familyGranted() ? '<button class="btn sm" data-off="family">Disconnect</button>' : '<button class="btn sm" data-go="family">Open</button>'),
+      row('ok', 'Exchange rates', ['Public daily rates (no account, no personal data sent) · <span class="st">on</span>', 'Cost: free.']),
       row('', 'Calendar reminders', ['Your phone\'s Calendar raises MyFin\'s due-date reminders, even when MyFin is closed.', 'No account needed. Cost: free.'], '<button class="btn sm" data-go="calendar">Set up</button>'),
     ];
     return `${crumb('More')}<h1>Connected services</h1><p class="lead">What MyFin is connected to right now, what each can see, and what it costs. Every connection is read-only except your own encrypted OneDrive folder.</p>
       <div class="card list">${live.join('')}</div>
-      <h2>Not connected</h2><div class="card list">${NOT_CONNECTED.map(([n, s, note]) => row(s === 'not possible' ? 'bad' : 'warn', n, [`<b>${esc(s)}</b>`, esc(note)])).join('')}</div>
       <div class="btn-row"><button class="btn wide" data-go="health">${ICON.shield} Security & cost check</button></div>`;
   };
   B.services = (root) => {
@@ -98,10 +89,10 @@ export function install(K) {
       const text = ICS.build(calendarItems(fin.load(), { amounts }), { remind: days });
       const file = new File([text], 'myfin-reminders.ics', { type: 'text/calendar' });
       window.__lastICS = text; // read by the automated tests only
-      try { if (navigator.canShare?.({ files: [file] }) && /iPhone|iPad|Android/.test(navigator.userAgent)) { await navigator.share({ files: [file], title: 'MyFin reminders' }); return; } } catch (e) { if (e.name === 'AbortError') return; }
+      try { if (navigator.canShare?.({ files: [file] }) && /iPhone|iPad|Android/.test(navigator.userAgent)) { await navigator.share({ files: [file], title: 'MyFin reminders' }); ls.set('myfyn.cal.done', new Date().toISOString()); return; } } catch (e) { if (e.name === 'AbortError') return; }
       const a = document.createElement('a'); a.href = URL.createObjectURL(file); a.download = 'myfin-reminders.ics'; document.body.append(a); a.click(); a.remove();
       setTimeout(() => URL.revokeObjectURL(a.href), 30000);
-      V.log('calendar-export', 'Due dates exported to the calendar'); toast('Calendar file ready');
+      ls.set('myfyn.cal.done', new Date().toISOString()); V.log('calendar-export', 'Due dates exported to the calendar'); toast('Calendar file ready');
     });
   };
 

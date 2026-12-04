@@ -11,6 +11,7 @@ import { install as installLife } from './life.js';
 import { install as installFinance } from './finance.js';
 import * as G from './gmail.js';
 import * as Comp from './companion.js';
+import * as SEC from './sections.js';
 let GM_BACK = G.capture() || (() => { try { const b = sessionStorage.getItem('myfyn.back'); sessionStorage.removeItem('myfyn.back'); return b || ''; } catch { return ''; } })();   // returning from Google sign-in? remember to land on the inbox
 
 const DEFAULT_HINT = 'Check your Gmail for the email "MyFin Recovery Code".';
@@ -90,6 +91,8 @@ function setChrome(unlocked) {
   $('#tabs').hidden = !unlocked; $('#lockBtn').hidden = !unlocked; $('#eye').hidden = !unlocked;
   if (!unlocked) document.body.classList.remove('hide-amounts');
 }
+// Wide screens list every section in the sidebar (hidden on phones, where More holds them).
+$('#tabs').insertAdjacentHTML('beforeend', SEC.SECTIONS.map(([g, items]) => `<div class="side-h">${esc(g)}</div>${items.map(([k, label]) => `<button class="tab side" data-go="${k}">${SEC.ICONS[k]}<span>${esc(label)}</span></button>`).join('')}`).join(''));
 document.querySelectorAll('.tab').forEach((t) => t.addEventListener('click', () => show(t.dataset.go)));
 $('#lockBtn').addEventListener('click', () => { if (UI.quick) { UI.noQuick = true; V.lock(); } else autoLock(); });
 $('#refreshBtn').addEventListener('click', async () => {
@@ -139,7 +142,8 @@ async function show(name, params = {}, { push = true } = {}) {
   if (HISTORY.length > 30) HISTORY.shift();
   UI.screen = name; UI.params = params;
   const tab = TAB_OF[name] || name;
-  document.querySelectorAll('.tab').forEach((t) => { if (t.dataset.go === tab) t.setAttribute('aria-current', 'page'); else t.removeAttribute('aria-current'); });
+  const sec = SEC.PARENT[name] || name;
+  document.querySelectorAll('.tab').forEach((t) => { if (t.classList.contains('side') ? t.dataset.go === sec : t.dataset.go === tab) t.setAttribute('aria-current', 'page'); else t.removeAttribute('aria-current'); });
   let html;
   try { html = await (SCREENS[name] || FIN.screens[name] || LIFE.screens[name])(params); }
   catch (e) { html = `<div class="card"><b class="bad">Couldn't open this screen</b><p class="small">${esc(e.message)}</p></div>`; }

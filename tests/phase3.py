@@ -99,7 +99,7 @@ def main():
             A.click('.tab[data-go=tx]'); A.wait_for_selector('#types'); A.click('#types [data-t="expense"]'); A.wait_for_timeout(400)
             ok('add-transaction form can link to a bill, vehicle or property', A.query_selector('#link') is not None)
             A.click('[data-back]') if A.query_selector('[data-back]') else None
-            nav(A, 'services'); ok('services register is honest', 'My Gold' in A.inner_text('main') and 'not possible' in A.inner_text('main'))
+            nav(A, 'services'); ok('services register is honest', 'My Gold' in A.inner_text('main') and 'not possible' not in A.inner_text('main'))
 
             # ---------- second device reads the same life data
             ctx2, B2 = new_page(b, 'B', errors); B2.wait_for_selector('#pw', timeout=15000); B2.fill('#pw', PW); B2.click('#go'); B2.wait_for_selector('.hero', timeout=20000)

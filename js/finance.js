@@ -2,6 +2,8 @@
 import * as L from './ledger.js';
 import * as M from './money.js';
 import * as FX from './fx.js';
+import * as SEC from './sections.js';
+import * as Q from './quick.js';
 
 const COUNTRIES = { AE: 'UAE', IN: 'India', OT: 'Other' };
 const TYPE_ICON = { expense: '↗', income: '↙', transfer: '⇄', 'card-payment': '▭', 'loan-payment': '⌂', lend: '→', borrow: '←', refund: '↺', company: '◷', adjustment: '±' };
@@ -92,9 +94,33 @@ export function install(ctx) {
     const none = !Object.keys(D.acc).length;
     const hour = new Date().getHours(), greet = hour < 12 ? 'Good morning' : hour < 17 ? 'Good afternoon' : 'Good evening';
     const first = (ctx.who()?.name || '').split(' ')[0];
+    const life = Object.values(V.records('life')), st = V.settings();
+    const steps = [
+      [!none, 'Add your accounts', 'Banks, cash, cards and loans with today\'s balances', 'acct-edit'],
+      [D.tx.length > 0, 'Record or import transactions', 'Tap + after you pay, or import a bank statement', 'import'],
+      [life.some((r) => r.kind === 'bill'), 'Add your bills', 'DEWA, rent, school fees, insurance, subscriptions', 'bills'],
+      [Object.keys(V.records('budgets')).length > 0, 'Set a monthly budget', 'A limit for all spending or one category', 'plan'],
+      [life.some((r) => r.kind === 'zakat'), 'Work out your Zakat', 'Once a year, with gold from My Gold', 'zakat'],
+      [!!V.records('family').cfg, 'Set up the family companion', 'Track the India household\'s spending', 'family'],
+      [(() => { try { return !!localStorage.getItem('myfyn.cal.done'); } catch { return false; } })(), 'Add reminders to Calendar', 'Due dates remind you even when MyFin is closed', 'calendar'],
+      [Q.hasPin() || (() => { try { return localStorage.getItem('myfyn.quickOff') === '1'; } catch { return false; } })(), 'Protect MyFin with a PIN', 'Quick open lets anyone with your phone in', 'security'],
+    ];
+    const doneN = steps.filter((x) => x[0]).length, showSetup = doneN < steps.length && !st.homeSetupHidden;
+    const setup = showSetup ? `<div class="card setup"><div class="gh"><b>Get started</b><span class="small">${doneN} of ${steps.length} done</span></div><span class="track"><i style="width:${(doneN / steps.length) * 100}%;background:var(--amber)"></i></span>
+      <div class="list">${steps.filter((x) => !x[0]).slice(0, 4).map(([, t, d, go]) => `<button class="row" data-go="${go}"><span class="ic">${SEC.ICONS[go] || ICON.plus}</span><span><b>${esc(t)}</b><span class="s">${esc(d)}</span></span><span class="end">${ICON.chev}</span></button>`).join('')}</div>
+      <button class="link small" id="hideSetup">Hide this</button></div>` : '';
+    const sc = (Array.isArray(st.shortcuts) ? st.shortcuts : SEC.DEFAULT_SHORTCUTS).filter((k) => SEC.SHORT[k]);
+    const shortcuts = `<div class="shortcuts"><h2 class="gh"><span>Shortcuts</span><button class="link" id="editSc">Edit</button></h2><div class="sc-grid">${sc.map((k) => `<button class="sc" data-go="${k}">${SEC.ICONS[k]}<span>${esc(SEC.SHORT[k])}</span></button>`).join('')}<button class="sc" data-go="more">${ICON.plus}<span>More</span></button></div></div>`;
+    const upHtml = `<h2>Card payments & EMIs</h2>${up.length ? `<div class="card list">${up.map((u) => `<button class="row" data-acct="${esc(u.account)}"><span class="ic ${L.daysBetween(M.todayISO(), u.date) <= 3 ? 'bad' : 'warn'}">${ICON.history}</span><span><b>${esc(u.label)}</b><span class="s">${esc(dayLabel(u.date))}${u.min ? ` · minimum ${esc(M.fmt(u.min, u.currency))}` : ''}</span></span><span class="end">${money(u.amount, u.currency)}</span></button>`).join('')}</div>`
+      : `<div class="card empty"><p class="small">${Object.values(D.acc).some((a) => a.type === 'card' || a.type === 'loan') ? 'Nothing due in the next 40 days.' : 'Add a credit card with its due day, or a loan with its EMI day, and the dates appear here.'}</p></div>`}`;
+    const budHtml = `<h2 class="gh"><span>Budgets this month</span><button class="link" data-go="plan">${bud.length ? 'All' : 'Set one'}</button></h2>${bud.length ? `<div class="card">${bud.map((b) => `<div class="bud"><div class="r"><b>${esc(b.budget.category ? catName(D)(b.budget.category) : 'All spending')}</b><span class="${b.pct > 1 ? 'bad' : b.pct > 0.85 ? 'warn' : 'small'}">${money(b.spent, b.budget.currency)} of ${money(b.budget.amount, b.budget.currency)}</span></div><span class="track"><i style="width:${Math.min(100, b.pct * 100)}%;background:${b.pct > 1 ? 'var(--red)' : b.pct > 0.85 ? 'var(--gold)' : 'var(--emerald)'}"></i></span></div>`).join('')}</div>`
+      : '<div class="card empty"><p class="small">A monthly limit shows how much is left, here, every day.</p></div>'}`;
+    const recentHtml = `<h2 class="gh"><span>Recent</span>${D.tx.length ? '<button class="link" data-go="activity">All</button>' : ''}</h2>${D.tx.length ? `<div class="card list">${D.tx.slice(0, 7).map((t) => txLine(D, t)).join('')}</div>`
+      : `<div class="card empty"><p class="small">No transactions yet. Add one with + or import a bank statement.</p><div class="btn-row"><button class="btn sm primary" data-go="tx">Add transaction</button><button class="btn sm" data-go="import">Import statement</button></div></div>`}`;
     return `
-    <h1>${greet}${first ? `, ${esc(first)}` : ''}</h1>
+    <div class="home-head"><h1>${greet}${first ? `, ${esc(first)}` : ''}</h1><p class="lead">${esc(new Date().toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }))}</p></div>
     ${bad.length ? `<div class="card" style="border-color:var(--red)"><b class="bad">Some data couldn't be opened</b><p class="small">${bad.map(esc).join(', ')} — restore a backup in Security. Nothing was overwritten.</p></div>` : ''}
+    <div class="home-grid"><div class="home-main">
     ${seg('country', [['all', 'All'], ['AE', 'UAE'], ['IN', 'India']], F.country)}
     <div class="hero">
       <small>Net worth${F.country !== 'all' ? ` · ${COUNTRIES[F.country]}` : ''}</small>
@@ -102,7 +128,6 @@ export function install(ctx) {
       <span class="pill amt">≈ ${esc(M.fmt(nwSec.net, D.sec, { short: true }))}</span>
       ${nw.missingRate.length ? `<p class="small" style="color:#fff;opacity:.7">No rate yet for ${esc([...new Set(nw.missingRate)].join(', '))}; those accounts are left out.</p>` : ''}
     </div>
-    ${none ? `<div class="card"><b>Start with your accounts</b><p class="small">Add your bank accounts, cash, cards and loans with today's balances. Everything else builds on them.</p><div class="btn-row"><button class="btn primary wide" data-go="acct-edit">Add an account</button></div></div>` : `
     <div class="tiles">
       <button class="tile" data-go="accounts"><small>Available cash</small><b>${money(nw.cash, D.rep, { short: true })}</b></button>
       <button class="tile" data-go="activity"><small>Spent in ${esc(M.monthLabel(month, { month: 'long' }))}</small><b>${money(sm.expense, D.rep, { short: true })}</b><span class="s">of ${money(sm.income, D.rep, { short: true })} in</span></button>
@@ -110,13 +135,25 @@ export function install(ctx) {
       <button class="tile" data-go="accounts"><small>Loans left</small><b>${money(nw.loans, D.rep, { short: true })}</b></button>
       ${nw.owed ? `<button class="tile" data-go="accounts"><small>Owed to you</small><b>${money(nw.owed, D.rep, { short: true })}</b></button>` : ''}
       ${nw.savings ? `<button class="tile" data-go="accounts"><small>Savings & deposits</small><b>${money(nw.savings, D.rep, { short: true })}</b></button>` : ''}
-    </div>`}
-    ${up.length ? `<h2>Coming up</h2><div class="card list">${up.map((u) => `<button class="row" data-acct="${esc(u.account)}"><span class="ic ${L.daysBetween(M.todayISO(), u.date) <= 3 ? 'bad' : 'warn'}">${ICON.history}</span><span><b>${esc(u.label)}</b><span class="s">${esc(dayLabel(u.date))}${u.min ? ` · minimum ${esc(M.fmt(u.min, u.currency))}` : ''}</span></span><span class="end">${money(u.amount, u.currency)}</span></button>`).join('')}</div>` : ''}
-    ${lifeBlock?.(D) || ''}
-    ${bud.length ? `<h2>Budgets this month</h2><div class="card">${bud.map((b) => `<div class="bud"><div class="r"><b>${esc(b.budget.category ? catName(D)(b.budget.category) : 'All spending')}</b><span class="${b.pct > 1 ? 'bad' : b.pct > 0.85 ? 'warn' : 'small'}">${money(b.spent, b.budget.currency)} of ${money(b.budget.amount, b.budget.currency)}</span></div><span class="track"><i style="width:${Math.min(100, b.pct * 100)}%;background:${b.pct > 1 ? 'var(--red)' : b.pct > 0.85 ? 'var(--gold)' : 'var(--emerald)'}"></i></span></div>`).join('')}</div>` : ''}
-    ${D.tx.length ? `<h2>Recent</h2><div class="card list">${D.tx.slice(0, 6).map((t) => txLine(D, t)).join('')}</div>` : ''}`;
+    </div>
+    ${shortcuts}${setup}
+    ${upHtml}${recentHtml}
+    </div><div class="home-side">${lifeBlock?.(D) || ''}${budHtml}</div></div>`;
   };
   B.home = (root) => {
+    root.querySelector('#hideSetup')?.addEventListener('click', async () => { await V.setSetting('homeSetupHidden', true); show('home', {}, { push: false }); });
+    root.querySelector('#editSc')?.addEventListener('click', () => {
+      const cur = Array.isArray(V.settings().shortcuts) ? V.settings().shortcuts : SEC.DEFAULT_SHORTCUTS;
+      openSheet(`<h2>Shortcuts on Home</h2><p class="lead">Pick up to 7. Everything else stays under More.</p><div class="list">${SEC.ALL.map(([k, t]) => `<label class="check"><input type="checkbox" value="${k}" ${cur.includes(k) ? 'checked' : ''}> <span>${esc(t)}</span></label>`).join('')}</div><p class="err" id="scerr"></p>
+        <div class="btn-row"><button class="btn primary wide" id="scok">Save</button><button class="btn wide" id="scx">Cancel</button></div>`, (b) => {
+        b.querySelector('#scx').addEventListener('click', closeSheet);
+        b.querySelector('#scok').addEventListener('click', async () => {
+          const pick = [...b.querySelectorAll('input:checked')].map((x) => x.value);
+          if (pick.length > 7) { b.querySelector('#scerr').textContent = 'Choose 7 or fewer.'; return; }
+          await V.setSetting('shortcuts', pick); closeSheet(); show('home', {}, { push: false });
+        });
+      });
+    });
     bindSeg(root, 'country', (v) => { F.country = v; show('home'); });
     root.querySelectorAll('[data-go]').forEach((b) => b.addEventListener('click', () => show(b.dataset.go)));
     root.querySelectorAll('[data-due]').forEach((b) => b.addEventListener('click', () => show(b.dataset.due, { id: b.dataset.id })));

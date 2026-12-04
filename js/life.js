@@ -8,6 +8,7 @@ import { install as installAssets } from './assets.js';
 import { install as installImports } from './imports.js';
 import { install as installConnect } from './connect.js';
 import { install as installFamily } from './family.js';
+import { ICONS as SICON } from './sections.js';
 import { makeKit, addMonths, uid, COUNTRY_OPTS, CUR_OPTS, today, daysTo, when, tone, sum } from './lifekit.js';
 
 const BILL_CATS = {
@@ -70,9 +71,25 @@ export function install(ctx, fin) {
     return out.sort((a, b) => (a.date < b.date ? -1 : 1));
   }
   const dueRow = (u) => `<button class="row" data-due="${u.screen}" data-id="${esc(u.id)}"><span class="ic ${tone(u.date)}">${ICON.history}</span><span><b>${esc(u.label)}</b><span class="s">${esc(when(u.date))}${u.auto ? ' · autopay' : ''}${u.est ? ' · estimate' : ''}</span></span><span class="end">${u.amount ? money(u.amount, u.cur) : ''}</span></button>`;
+  // Home's second column: bills and renewals, Zakat, and the family companion. Each block says what to do when empty.
   fin.setLifeBlock((D) => {
-    const items = dueItems(D).filter((u) => daysTo(u.date) <= 14).slice(0, 5);
-    return items.length ? `<h2 class="gh"><span>Bills & renewals</span><button class="link" data-go="bills">All</button></h2><div class="card list">${items.map(dueRow).join('')}</div>` : '';
+    const items = dueItems(D).filter((u) => daysTo(u.date) <= 21).slice(0, 5), bills = of('bill').filter((b) => b.status !== 'cancelled');
+    const billsHtml = `<h2 class="gh"><span>Bills & renewals</span><button class="link" data-go="bills">${bills.length ? 'All' : 'Add'}</button></h2>${items.length ? `<div class="card list">${items.map(dueRow).join('')}</div>`
+      : `<div class="card empty"><p class="small">${bills.length ? 'Nothing due in the next 3 weeks.' : 'Add DEWA, rent, school fees, insurance and subscriptions once; MyFin then tracks every due date.'}</p>${bills.length ? '' : '<button class="btn sm" data-go="bills">Add a bill</button>'}</div>`}`;
+    const z = of('zakat').sort((a, b) => (a.date < b.date ? 1 : -1))[0];
+    let zakatHtml;
+    if (z) {
+      const nd = new Date(`${z.date}T12:00:00Z`); nd.setUTCDate(nd.getUTCDate() + 354); const nIso = nd.toISOString().slice(0, 10);
+      const paid = paidOn(D, z.id, z.rep), left = Math.max(0, (z.total || 0) - paid);
+      zakatHtml = `<button class="card side-card" data-go="zakat"><span class="sc-ic">${SICON.zakat}</span><span><small>Zakat ${esc(z.hijriYear || z.date.slice(0, 4))}</small><b>${left ? `${esc(M.fmt(left, z.rep))} still to pay` : 'Paid in full'}</b><span class="s">Next Zakat year ${esc(when(nIso))}</span></span></button>`;
+    } else zakatHtml = `<button class="card side-card" data-go="zakat"><span class="sc-ic">${SICON.zakat}</span><span><small>Zakat</small><b>Work it out once</b><span class="s">From your accounts, with your gold from My Gold</span></span></button>`;
+    const fc = V.records('family').cfg, fa = fc && D.acc[fc.acct];
+    let famHtml = '';
+    if (fa) {
+      const month = today().slice(0, 7), spent = sum(D.tx.filter((t) => t.account === fc.acct && t.type === 'expense' && t.date.startsWith(month)).map((t) => t.amount));
+      famHtml = `<button class="card side-card" data-go="family"><span class="sc-ic">${SICON.family}</span><span><small>${esc(fc.name)} · this month</small><b>${esc(M.fmt(spent, fa.currency))} spent</b><span class="s">${esc(M.fmt(D.bal[fc.acct] || 0, fa.currency))} left in their account</span></span></button>`;
+    }
+    return `${billsHtml}<h2>Zakat & family</h2>${zakatHtml}${famHtml || `<button class="card side-card" data-go="family"><span class="sc-ic">${SICON.family}</span><span><small>Family companion</small><b>Track the India household</b><span class="s">A family member records spending on their phone</span></span></button>`}`;
   });
   const bindDue = (root) => root.querySelectorAll('[data-due]').forEach((b) => b.addEventListener('click', () => show(b.dataset.due, { id: b.dataset.id })));
 

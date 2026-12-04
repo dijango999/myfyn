@@ -45,7 +45,7 @@ def main():
             A.fill('#pw1', PW); A.fill('#pw2', PW); A.click('#next'); A.wait_for_selector('#rk')
             RK = '-'.join(A.eval_on_selector_all('#rk span', 'e => e.map(x => x.textContent)')); A.check('#saved'); A.click('#next')
             A.fill('#last', RK[-4:]); A.click('#create'); A.wait_for_selector('.hero', timeout=15000); A.wait_for_timeout(800)
-            ok('empty dashboard invites adding an account', 'Start with your accounts' in A.inner_text('main'))
+            ok('empty dashboard invites adding an account', 'Add your accounts' in A.inner_text('main'))
 
             A.click('[data-go=acct-edit]')
             fill_acct(A, type='bank', name='ENBD Salary', inst='Emirates NBD', open='10000')

@@ -57,7 +57,7 @@ def main():
             ok('My Gold shown as connected (read-only)', 'connected (read-only)' in t)
             ok('Gmail shown as not set up', 'not set up' in t)
             ok('family companion shown as not set up', 'Family companion' in t)
-            ok('unsupported services stated plainly', 'not possible' in t and 'DEWA' in t)
+            ok('unavailable connectors are not listed', 'not possible' not in t and 'Not connected' not in t)
             A.click('[data-off=gold]'); A.wait_for_selector('.sheet [data-r="1"]'); A.click('.sheet [data-r="1"]'); A.wait_for_timeout(900)
             ok('disconnect removes the permission flag on this device', A.evaluate("localStorage.getItem('myfyn.gold')") is None and A.locator('[data-off=gold]').count() == 0)
 
