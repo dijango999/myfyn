@@ -13,7 +13,7 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
-<link rel="stylesheet" href="css/app.css?v=0.2.5">
+<link rel="stylesheet" href="css/app.css?v=0.2.6">
 </head>
 <body>
 <div class="splash" id="splash" aria-hidden="true">
@@ -27,6 +27,7 @@
     <div class="brand"><img src="assets/mark.png" alt="" height="22"><span>MyFin</span></div>
     <div class="top-right">
       <span class="status" id="status" role="status" aria-live="polite"></span>
+      <button class="icon-btn" id="refreshBtn" aria-label="Update app"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.6-5.9"/><path d="M20 4v5h-5"/></svg></button>
       <button class="icon-btn" id="eye" aria-label="Hide amounts" hidden>
         <svg viewBox="0 0 24 24"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>
       </button>
@@ -48,6 +49,6 @@
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
 <script src="vendor/gsap.min.js?v=3.15.1"></script>
-<script type="module" src="js/app.js?v=0.2.5"></script>
+<script type="module" src="js/app.js?v=0.2.6"></script>
 </body>
 </html>

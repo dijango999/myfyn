@@ -144,3 +144,14 @@ button.row:hover { background: var(--surface-2); }
 .hintbox svg { width: 20px; height: 20px; flex: none; fill: none; stroke: var(--amber); stroke-width: 1.8; margin-top: 1px; }
 .row .end .amt { font-weight: 500; } .row .end.ok .amt { color: var(--emerald-2); }
 .seg { background: var(--surface); border: 1px solid var(--line); border-radius: 16px; }
+
+/* ---------- quick PIN ---------- */
+#pinlock { position: fixed; inset: 0; z-index: 80; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; padding: 24px; background: var(--glow-bg); background-color: var(--bg); }
+#pinlock .pl-mark { height: 44px; width: auto; margin-bottom: 4px; }
+#pinlock h2 { margin: 0; }
+.pl-dots { display: flex; gap: 16px; height: 18px; } .pl-dots i { width: 14px; height: 14px; border-radius: 50%; border: 2px solid var(--soft); transition: background .12s, transform .12s; } .pl-dots i.on { background: var(--amber); border-color: var(--amber); transform: scale(1.15); }
+.pl-pad { display: grid; grid-template-columns: repeat(3, 74px); gap: 14px; margin: 8px 0; }
+.pl-k { width: 74px; height: 74px; border-radius: 50%; font-size: 26px; font-weight: 600; background: var(--surface-2); color: var(--ink); transition: transform .12s, background .12s; } .pl-k:active { transform: scale(.9); background: var(--surface); }
+#pinlock.shake .pl-dots { animation: shk .35s; } @keyframes shk { 25% { transform: translateX(-10px); } 75% { transform: translateX(10px); } }
+#pinlock .err { min-height: 1.3em; margin: 0; }
+.pin-in { text-align: center; font-size: 28px; letter-spacing: .5em; }
