@@ -13,6 +13,7 @@ import * as G from './gmail.js';
 import * as Comp from './companion.js';
 import * as SEC from './sections.js';
 import { install as installAI } from './ai.js';
+import * as LK from './applock.js';
 let GM_BACK = G.capture() || (() => { try { const b = sessionStorage.getItem('myfyn.back'); sessionStorage.removeItem('myfyn.back'); return b || ''; } catch { return ''; } })();   // returning from Google sign-in? remember to land on the inbox
 
 const DEFAULT_HINT = 'Check your Gmail for the email "MyFin Recovery Code".';
@@ -96,6 +97,11 @@ function setChrome(unlocked) {
   $('#bellBtn').hidden = !unlocked; if (unlocked) updateBell();
   if (!unlocked) document.body.classList.remove('hide-amounts');
 }
+// No zooming (iPhone ignores user-scalable=no, so pinch is stopped here and double-tap by CSS touch-action; Mac: trackpad pinch and ⌘+/−/0).
+['gesturestart', 'gesturechange', 'gestureend'].forEach((ev) => document.addEventListener(ev, (e) => e.preventDefault(), { passive: false }));
+document.addEventListener('touchmove', (e) => { if (e.touches.length > 1) e.preventDefault(); }, { passive: false });
+addEventListener('wheel', (e) => { if (e.ctrlKey) e.preventDefault(); }, { passive: false });
+addEventListener('keydown', (e) => { if ((e.metaKey || e.ctrlKey) && ['+', '=', '-', '_', '0'].includes(e.key)) e.preventDefault(); });
 // Wide screens list every section in the sidebar (hidden on phones, where More holds them).
 $('#tabs').insertAdjacentHTML('beforeend', SEC.SECTIONS.map(([g, items]) => `<div class="side-h">${esc(g)}</div>${items.map(([k, label]) => `<button class="tab side" data-go="${k}">${SEC.ICONS[k]}<span>${esc(label)}</span></button>`).join('')}`).join(''));
 document.querySelectorAll('.tab').forEach((t) => t.addEventListener('click', () => show(t.dataset.go)));
@@ -156,7 +162,8 @@ const lockMinutes = () => +(UI.settings?.lockMinutes || CONFIG.lockAfterMinutes)
 let closePin = null, hardT = null;
 /** With a quick PIN set the screen is covered by the PIN pad; otherwise (or after 30 min) the vault locks fully. */
 function autoLock() {
-  return; // MyFin opens instantly on known devices: no automatic lock, no PIN.
+  if (V.isUnlocked() && V.settings().appLock) return lockGate();
+  return; // without a passcode MyFin opens instantly on known devices
   if (!V.isUnlocked() || UI.quick) return;
   if (!Q.hasPin()) return V.lock();
   if (closePin) return;
@@ -170,6 +177,39 @@ document.addEventListener('visibilitychange', () => {
   if (document.hidden) hiddenAt = Date.now();
   else if (V.isUnlocked() && hiddenAt && Date.now() - hiddenAt > CONFIG.lockWhenHiddenSeconds * 1000) autoLock();
 });
+
+// App lock: passcode (same on all devices) and Face ID / Touch ID (per device). A screen lock over the open vault.
+let gating = null;
+function lockGate() {
+  const lock = V.settings().appLock; if (!lock) return Promise.resolve();
+  return (gating ||= LK.gate({ lock, mark: 'assets/mark.png', onForgot: forgotPasscode }).then(() => { gating = null; armIdle(); }));
+}
+async function forgotPasscode() {
+  if (!await ask({ title: 'Forgot your passcode?', text: 'Sign in to Microsoft again (with your password and two-step check) and then choose a new passcode.', ok: 'Sign out and sign in again' })) return;
+  try { localStorage.setItem('myfyn.lockReset', '1'); } catch {}
+  await Dev.clear(); await Dev.openClear(); V.lock(); A.signOut({ everywhere: true });
+}
+function passcodeSheet(first = false) {
+  openSheet(`<h2>${first ? 'Choose a new passcode' : V.settings().appLock ? 'Change passcode' : 'Set a passcode'}</h2>
+    <p class="lead">6 digits. MyFin asks for it when it opens and after a minute away, on every device. Bitwarden can save it for you.</p>
+    <form id="pcf"><input type="text" name="username" autocomplete="username" value="MyFin" hidden>
+    <div class="field"><label for="pc1">New passcode</label><input id="pc1" class="pin-in" type="password" autocomplete="new-password" inputmode="numeric" pattern="[0-9]*" maxlength="6"></div>
+    <div class="field"><label for="pc2">Again</label><input id="pc2" class="pin-in" type="password" autocomplete="new-password" inputmode="numeric" pattern="[0-9]*" maxlength="6"></div>
+    <p class="err" id="pcerr" role="alert"></p>
+    <div class="btn-row"><button class="btn primary wide" id="pcok" type="submit">Save passcode</button><button class="btn wide" id="pcno" type="button">Cancel</button></div></form>`,
+  (b) => {
+    b.querySelector('#pcf').addEventListener('submit', (e) => e.preventDefault());
+    b.querySelector('#pc1').focus();
+    b.querySelector('#pcno').addEventListener('click', closeSheet);
+    b.querySelector('#pcok').addEventListener('click', async () => {
+      const a = b.querySelector('#pc1').value, c = b.querySelector('#pc2').value, err = b.querySelector('#pcerr');
+      if (!LK.valid(a)) { err.textContent = 'Use exactly 6 digits.'; return; }
+      if (a !== c) { err.textContent = 'The two passcodes are different.'; return; }
+      try { await V.setSetting('appLock', await LK.make(a)); UI.settings = V.settings(); closeSheet(); toast('Passcode is on, on all your devices'); if (UI.screen === 'security') show('security'); }
+      catch (e) { err.textContent = e.message; }
+    });
+  });
+}
 
 // ------------------------------------------------------------------ screens
 const HISTORY = [];
@@ -287,6 +327,12 @@ const SCREENS = {
       <button class="row" data-act="rk-check"><span class="ic ${h.recoveryConfirmed ? 'ok' : 'warn'}">${ICON.check}</span><span><b>Check recovery key</b><span class="s">${h.recoveryConfirmed ? `Last confirmed ${when(h.recoveryConfirmed)}` : 'Not confirmed'}</span></span><span class="end">${ICON.chev}</span></button>
       <button class="row" data-act="rk-hint"><span class="ic">${ICON.history}</span><span><b>Recovery key reminder</b><span class="s">${esc(recoveryHint())}</span></span><span class="end">${ICON.chev}</span></button>
       <button class="row" data-act="rk-new"><span class="ic">${ICON.key}</span><span><b>Make a new recovery key</b><span class="s">The old key stops working</span></span><span class="end">${ICON.chev}</span></button>
+    </div>
+    <h2>App lock</h2>
+    <div class="card list">
+      <button class="row" data-act="pc-set"><span class="ic ${UI.settings?.appLock ? 'ok' : 'warn'}">${ICON.key}</span><span><b>${UI.settings?.appLock ? 'Change passcode' : 'Set a passcode'}</b><span class="s">${UI.settings?.appLock ? 'On, on all your devices. Asked when MyFin opens and after a minute away' : 'Off: anyone holding your phone or Mac can open MyFin'}</span></span><span class="end">${ICON.chev}</span></button>
+      ${UI.settings?.appLock && LK.bioCan() ? `<button class="row" data-act="bio-tog"><span class="ic ${LK.bioOn() ? 'ok' : ''}">${ICON.check}</span><span><b>${LK.bioOn() ? `${LK.bioName()} is on for this device` : `Use ${LK.bioName()} on this device`}</b><span class="s">${LK.bioOn() ? 'Tap to turn off. The passcode always works too' : 'Unlock with a passkey (saved in iCloud Keychain or Bitwarden)'}</span></span><span class="end">${ICON.chev}</span></button>` : ''}
+      ${UI.settings?.appLock ? `<button class="row" data-act="pc-off"><span class="ic bad">${ICON.out}</span><span><b>Turn passcode off</b><span class="s">On all devices</span></span><span class="end">${ICON.chev}</span></button>` : ''}
     </div>
     <h2>This device</h2>
     <div class="card list"><button class="row" data-act="forget"><span class="ic bad">${ICON.out}</span><span><b>Forget this device</b><span class="s">Clears what this device remembers; it opens again after the Microsoft sign-in</span></span><span class="end">${ICON.chev}</span></button></div>
@@ -477,7 +523,10 @@ async function afterUnlock(first = false) {
   if (!UI.quick) quickOpenOn();
   V.enableAccountOpen().catch(() => {});   // from now on, every device opens with the Microsoft sign-in alone
   UI.settings = V.settings();
+  let reset = false; try { reset = localStorage.getItem('myfyn.lockReset') === '1'; localStorage.removeItem('myfyn.lockReset'); } catch {}
+  if (UI.settings.appLock && !reset) await lockGate();
   applySettings(); setChrome(true); armIdle();
+  if (reset) passcodeSheet(true);
   await show(GM_BACK || 'home'); GM_BACK = '';
   if (first) toast('Your encrypted vault is ready');
   V.dailyBackup().then((f) => f && show(UI.screen === 'security' ? 'security' : UI.screen)).catch(() => {});
@@ -582,6 +631,17 @@ const actions = {
   async 'bio-del'(b) {
     if (!await ask({ title: `Remove ${C.bioName()}?`, text: 'That device will need the master password next time.', ok: 'Remove', danger: true })) return;
     try { await V.removePasskey(b.dataset.id); toast('Removed'); show('security'); } catch (e) { toast(e.message); }
+  },
+  'pc-set'() { passcodeSheet(); },
+  async 'pc-off'() {
+    if (!await ask({ title: 'Turn the passcode off?', text: 'MyFin will open without it on all your devices.', ok: 'Turn off', danger: true })) return;
+    await V.setSetting('appLock', null); LK.bioOff(); UI.settings = V.settings(); toast('Passcode is off'); show('security');
+  },
+  async 'bio-tog'() {
+    if (LK.bioOn()) { LK.bioOff(); toast(`${LK.bioName()} is off for this device`); return show('security'); }
+    try { await LK.bioSetup(); toast(`${LK.bioName()} is on for this device`); }
+    catch (e) { toast(e.name === 'NotAllowedError' ? 'Cancelled' : `${LK.bioName()} is not available here: ${e.message}`); }
+    show('security');
   },
   async signout() {
     if (!await ask({ title: 'Sign out of MyFin?', text: 'MyFin locks and you sign out of Microsoft in this browser. Your data stays in OneDrive.', ok: 'Sign out', danger: true })) return;

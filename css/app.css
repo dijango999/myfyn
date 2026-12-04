@@ -242,8 +242,8 @@ button.row:hover { background: var(--surface-2); }
 .due-card small { color: var(--soft); font-size: 13px; } .due-big { font-size: 30px; font-weight: 400; letter-spacing: -.01em; margin: 2px 0 4px; }
 .due-card .s { display: block; color: var(--soft); font-size: 13px; } .due-card .due-late { color: var(--bad, #ff6b6b); }
 /* Ask Gemini */
-.ai-fab { position: fixed; right: 18px; bottom: calc(96px + var(--safe-b)); z-index: 30; width: 54px; height: 54px; border-radius: 50%; border: 0; display: grid; place-items: center; cursor: pointer; color: #fff; background: linear-gradient(135deg, #4F8CFF, #9B6BFF 55%, #FF7A9A); box-shadow: 0 14px 32px -12px rgba(110, 100, 255, .8); }
-.ai-fab svg { width: 26px; height: 26px; fill: currentColor; } .ai-fab.on { filter: brightness(1.15); }
+.ai-fab { position: fixed; right: 18px; bottom: calc(96px + var(--safe-b)); z-index: 30; width: 54px; height: 54px; border-radius: 50%; border: 0; display: grid; place-items: center; cursor: pointer; color: #1E1105; background: linear-gradient(120deg, #F7C27B, var(--amber) 45%, #E08A4A); box-shadow: 0 14px 30px -12px rgba(255, 122, 31, .9), 0 0 0 1px rgba(255, 255, 255, .25) inset; }
+.ai-fab svg { width: 27px; height: 27px; fill: currentColor; } .ai-fab svg .d { fill: var(--amber); } .ai-fab.on { filter: brightness(1.15); }
 .ai-panel { position: fixed; z-index: 31; right: 12px; left: 12px; bottom: calc(160px + var(--safe-b)); top: 70px; display: flex; flex-direction: column; border-radius: 24px; background: color-mix(in srgb, var(--bg) 94%, transparent); backdrop-filter: blur(20px); -webkit-backdrop-filter: blur(20px); border: 1px solid var(--line); box-shadow: var(--shadow); overflow: hidden; }
 .ai-panel[hidden], .ai-fab[hidden], .ai-form[hidden] { display: none; }
 .ai-panel header { display: flex; align-items: center; justify-content: space-between; padding: 12px 14px 10px 18px; border-bottom: 1px solid var(--line); }
@@ -270,3 +270,14 @@ button.row:hover { background: var(--surface-2); }
 #bellBtn { position: relative; } #bellBtn .badge { position: absolute; top: 4px; right: 4px; min-width: 17px; height: 17px; padding: 0 4px; border-radius: 9px; background: var(--red, #ff5b5b); color: #fff; font-size: 10.5px; font-weight: 700; display: grid; place-items: center; line-height: 1; }
 #bellBtn .badge[hidden] { display: none; } .nt-h { margin: 16px 2px 8px; font-size: 13px; text-transform: uppercase; letter-spacing: .05em; color: var(--soft); }
 .keyform { display: none; } body.needs-key .keyform { display: block; } body.needs-key .opening { display: none; } .opening { gap: 10px; }
+
+/* app lock */
+#pinlock form { margin: 0; } #pinlock .pin-in { width: 230px; padding: 10px; border-radius: 14px; border: 1px solid var(--line, #3334); background: var(--surface-2); color: var(--ink); }
+#pinlock .pl-user { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
+#pinlock.shake .pin-in { animation: shk .35s; }
+/* no zooming: the app is laid out for the screen it is on */
+html, body { touch-action: pan-x pan-y; -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+input, select, textarea { font-size: max(16px, 1em); } /* iPhone zooms into fields under 16px */
+label.btn { cursor: pointer; text-align: center; }
+input.filled, select.filled { box-shadow: 0 0 0 2px var(--amber) inset; }
+.hero .also-amt { display: block; margin: 2px 0 10px; font-size: 17px; color: var(--muted); } .hero .also-amt b { color: var(--ink); font-weight: 600; }

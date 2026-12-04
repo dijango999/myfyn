@@ -282,7 +282,7 @@ export function install(ctx) {
     <div data-for="receivable payable deposit"><div class="field"><label for="f-duedate">Expected repayment date</label><input id="f-duedate" type="date" value="${v('dueDate')}"></div>
       <div class="field"><label for="f-terms">Terms / notes</label><input id="f-terms" value="${v('terms')}" placeholder="e.g. interest-free, monthly"></div></div>
     <p class="err" id="err"></p>
-    <div class="btn-row"><button class="btn primary wide" id="save">Save account</button>${id ? `<button class="btn wide" id="arch">${a.archived ? 'Restore from archive' : 'Archive (keeps history)'}</button>` : ''}</div>`;
+    <div class="btn-row"><button class="btn primary wide" id="save">Save account</button>${id ? `<button class="btn wide" id="arch">${a.archived ? 'Restore from archive' : 'Archive (keeps history)'}</button><button class="btn wide danger" id="delacct">Delete account</button>` : ''}</div>`;
   };
   B['acct-edit'] = (root, { id } = {}) => {
     const $ = (s) => root.querySelector(s);
@@ -300,6 +300,20 @@ export function install(ctx) {
       const a = V.records('accounts')[id];
       if (!a.archived && !await ask({ title: 'Archive this account?', text: 'It disappears from lists and totals, but every transaction stays in your history. You can restore it later.', ok: 'Archive' })) return;
       try { await V.mutate('accounts', (r) => { r[id] = { ...r[id], archived: !a.archived }; }); show('accounts'); } catch (e) { $('#err').textContent = e.message; }
+    });
+    $('#delacct')?.addEventListener('click', async () => {
+      const a = V.records('accounts')[id], used = load().tx.filter((t) => t.account === id || t.toAccount === id);
+      const text = used.length
+        ? `Its ${used.length} transaction${used.length === 1 ? ' is' : 's are'} deleted too, and balances and reports change. A backup made earlier still has them. To keep the history, use Archive instead.`
+        : 'It has no transactions. A backup made earlier still has it.';
+      if (!await ask({ title: `Delete ${a.name}?`, text, ok: used.length ? `Delete account and ${used.length} transaction${used.length === 1 ? '' : 's'}` : 'Delete', danger: true })) return;
+      try {
+        if (used.length) await saveTxBatch(used.map((t) => ({ remove: { id: t.id, doc: t._doc } })));
+        await V.mutate('accounts', (r) => { delete r[id]; });
+        const s = V.settings(), ga = s.gmailAccounts;
+        if (ga && Object.values(ga).includes(id)) await V.setSetting('gmailAccounts', Object.fromEntries(Object.entries(ga).filter(([, v]) => v !== id)));
+        toast('Account deleted'); show('accounts');
+      } catch (e) { $('#err').textContent = e.message; }
     });
     $('#save').addEventListener('click', async () => {
       const t = $('#f-type').value, cur = $('#f-cur').value, liab = L.ACCOUNT_TYPES[t].side === 'liability';

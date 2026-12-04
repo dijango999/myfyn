@@ -1,6 +1,7 @@
 // Phase 3 (part 2): property, vehicles, education. Every payment is a normal ledger transaction linked by t.link.
 import * as L from './ledger.js';
 import * as M from './money.js';
+import * as AI from './ai.js';
 import { addMonths, uid, COUNTRY_OPTS, CUR_OPTS, today, when, tone, sum } from './lifekit.js';
 
 const PTYPES = [['home', 'Home I own'], ['apartment', 'Apartment I own'], ['rented', 'Home I rent'], ['letout', 'Property I rent out'], ['land', 'Land'], ['construction', 'Under construction']];
@@ -94,7 +95,28 @@ export function install(K) {
         { k: 'insuranceExp', label: 'Insurance expires', t: 'date' }, { k: 'regExp', label: 'Registration expires', t: 'date' }, { k: 'warrantyExp', label: 'Warranty ends', t: 'date' }, { k: 'serviceDate', label: 'Next service date', t: 'date' }, { k: 'serviceKm', label: 'Next service at (km)', t: 'num' },
         { k: 'loan', label: 'Loan account', t: 'sel', opts: [['', 'None'], ...loans] }, { k: 'contract', label: 'Service contract / notes', t: 'text' }],
       onDelete: id ? async () => { if (!await ask({ title: 'Delete this vehicle?', text: 'Linked payments stay in your transactions. To keep the history, mark it sold instead.', ok: 'Delete', danger: true })) throw new Error('Not deleted.'); await del(id); show('vehicles'); } : null,
+      after: (b) => vehScan(b),
       onSave: async (o) => { await put(id || uid('v'), { ...(cur || {}), ...v, ...o, kind: 'vehicle' }); show(id ? 'vehicle' : 'vehicles', id ? { id } : {}); } });
+  }
+  /** "Scan registration card" at the top of the vehicle form: Gemini reads the card and fills the fields. */
+  function vehScan(b) {
+    b.querySelector('h2').insertAdjacentHTML('afterend', `<div class="card scan" id="vscan"><b>Scan the registration card</b><p class="small">Photograph the front and back (or choose photos or a PDF). MyFin fills in the details for you to check.</p>
+      <div class="btn-row"><label class="btn wide">Take photo<input type="file" accept="image/*" capture="environment" id="vcam" hidden></label><label class="btn wide">Photos or PDF<input type="file" accept="image/*,application/pdf" multiple id="vup" hidden></label></div><p class="small" id="vmsg" role="status"></p></div>`);
+    const msg = (m, bad) => { const el = b.querySelector('#vmsg'); el.textContent = m; el.classList.toggle('err', !!bad); };
+    const shots = [];
+    const run = async (files) => {
+      try {
+        const key = await AI.apiKey(V); if (!key) return msg('Add your Gemini key first: save it in OneDrive › Apps › MyFyn as "MyFin Gemini API Key".', true);
+        for (const f of files) shots.push(await AI.fileToPart(f));
+        msg(`Reading ${shots.length === 1 ? 'the card' : `${shots.length} photos`}…`);
+        const r = await AI.readVehicle(key, shots.slice(-4)), set = (k, val) => { const el = b.querySelector(`#f-${k}`); if (el && val != null && val !== '') { el.value = String(val); el.classList.add('filled'); } };
+        ['name', 'make', 'model', 'year', 'reg', 'vin', 'regExp', 'insuranceExp', 'fuel', 'country'].forEach((k) => set(k, r[k]));
+        if (r.regDate && !b.querySelector('#f-pdate').value) set('pdate', r.regDate);
+        const got = ['make', 'model', 'year', 'reg', 'vin', 'regExp', 'insuranceExp'].filter((k) => r[k] != null).length;
+        msg(got ? `Filled ${got} details from the card. Check them${shots.length === 1 ? ', and add a photo of the other side if something is missing' : ''}.` : 'Could not read details from that photo. Try a sharper photo in good light.', !got);
+      } catch (e) { msg(e.message, true); }
+    };
+    ['#vcam', '#vup'].forEach((s) => b.querySelector(s).addEventListener('change', (e) => { const fs = [...(e.target.files || [])]; e.target.value = ''; if (fs.length) run(fs); }));
   }
   S.vehicles = async () => {
     await fin.ready(); const D = fin.load(), all = of('vehicle'), act = all.filter((v) => v.status !== 'sold'), sold = all.filter((v) => v.status === 'sold');

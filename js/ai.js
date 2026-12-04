@@ -86,6 +86,31 @@ Use null for anything you cannot see. Today is ${M.todayISO()}.`;
   return { merchant: j.merchant || '', amount: Number.isFinite(amount) && amount > 0 ? amount : null, currency: /^[A-Z]{3}$/.test(j.currency || '') ? j.currency : null, date: /^\d{4}-\d{2}-\d{2}$/.test(j.date || '') ? j.date : null, category: j.category || '', notes: j.notes || '' };
 }
 
+/**
+ * Reads a vehicle registration card (UAE Mulkiya, Indian RC or similar): one or more photos/PDFs (front and back).
+ * Returns { make, model, year, reg, vin, regExp, insuranceExp, fuel, country, name } with null for what is not on the card.
+ */
+export async function readVehicle(key, parts) {
+  const ask = `These are photos of a vehicle registration card (for example a UAE Mulkiya, front and back, or an Indian RC).
+Return JSON with exactly these keys:
+make (manufacturer, e.g. Toyota), model (e.g. Land Cruiser), year (model year, a number),
+reg (the plate / registration number as written, including emirate or state and code, e.g. "Dubai A 12345" or "KL 07 AB 1234"),
+vin (chassis number), regExp (registration expiry, YYYY-MM-DD), insuranceExp (insurance expiry, YYYY-MM-DD),
+fuel (one of petrol, diesel, hybrid, ev, other), country (AE or IN or other ISO code of the issuing country),
+regDate (first registration date, YYYY-MM-DD).
+Dates on UAE cards are day/month/year. Use null for anything you cannot see. Today is ${M.todayISO()}.`;
+  const list = parts.map((p) => ({ inline_data: { mime_type: p.mime, data: p.data } }));
+  const out = await generate(key, { contents: [{ role: 'user', parts: [...list, { text: ask }] }], generationConfig: { temperature: 0, responseMimeType: 'application/json', maxOutputTokens: 600 } });
+  let j; try { j = JSON.parse(out.replace(/^```(?:json)?|```$/g, '').trim()); } catch { throw new Error('Gemini could not read that card. Try a clearer photo.'); }
+  if (Array.isArray(j)) j = j[0] || {};
+  const d = (x) => (/^\d{4}-\d{2}-\d{2}$/.test(x || '') ? x : null), t = (x) => (x == null ? null : String(x).trim() || null);
+  const year = parseInt(j.year, 10);
+  const r = { make: t(j.make), model: t(j.model), year: year > 1950 && year < 2100 ? year : null, reg: t(j.reg), vin: t(j.vin), regExp: d(j.regExp), insuranceExp: d(j.insuranceExp),
+    fuel: ['petrol', 'diesel', 'hybrid', 'ev', 'other'].includes(j.fuel) ? j.fuel : null, country: /^[A-Z]{2}$/.test(j.country || '') ? j.country : null, regDate: d(j.regDate) };
+  r.name = [r.make, r.model].filter(Boolean).join(' ') || null;
+  return r;
+}
+
 /** A File (photo, scan, PDF) as { data, mime }. Large photos are shrunk to 1600 px JPEG first. */
 export async function fileToPart(file) {
   if (file.size > 15e6) throw new Error('That file is over 15 MB. Use a smaller scan or photo.');
@@ -148,7 +173,7 @@ function md(text, esc) {
 
 export function install({ V, fin, esc, ICON }) {
   const $ = (s) => document.querySelector(s);
-  document.body.insertAdjacentHTML('beforeend', `<button class="ai-fab" id="aiFab" hidden aria-label="Ask Gemini"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2c.6 4.9 3.1 7.4 8 8-4.9.6-7.4 3.1-8 8-.6-4.9-3.1-7.4-8-8 4.9-.6 7.4-3.1 8-8z"/><path d="M19 15.5c.25 1.9 1.1 2.75 3 3-1.9.25-2.75 1.1-3 3-.25-1.9-1.1-2.75-3-3 1.9-.25 2.75-1.1 3-3z"/></svg></button>
+  document.body.insertAdjacentHTML('beforeend', `<button class="ai-fab" id="aiFab" hidden aria-label="Ask Gemini"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.2c-5.1 0-9.2 3.5-9.2 7.9 0 2.4 1.2 4.5 3.1 6l-.8 3.4 3.9-2c.97.3 1.97.45 3 .45 5.1 0 9.2-3.5 9.2-7.9S17.1 3.2 12 3.2z"/><circle cx="8" cy="11.1" r="1.25" class="d"/><circle cx="12" cy="11.1" r="1.25" class="d"/><circle cx="16" cy="11.1" r="1.25" class="d"/></svg></button>
     <section class="ai-panel" id="aiPanel" hidden role="dialog" aria-label="Ask Gemini"><header><b>Ask Gemini</b><button class="icon-btn" id="aiClose" aria-label="Close">✕</button></header><div class="ai-body" id="aiBody"></div><form class="ai-form" id="aiForm"><textarea id="aiQ" rows="1" placeholder="Ask about your money…" autocomplete="off"></textarea><button class="btn primary" id="aiSend" aria-label="Send">${ICON.chev || '›'}</button></form></section>`);
   const chat = []; let key = null, keyFile = '', busy = false;
 

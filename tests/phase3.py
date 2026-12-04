@@ -63,6 +63,7 @@ def main():
             # ---------- zakat
             nav(A, 'zakat'); A.wait_for_selector('#setup'); A.click('#setup'); A.wait_for_selector('#f-nisab'); A.fill('#f-nisab', '1000'); sheet_save(A)
             ok('zakat on eligible cash at 2.5%', 'AED 234.86' in A.inner_text('.hero'), A.inner_text('.hero'))
+            ok('zakat due is also shown in rupees', 'In rupees' in A.inner_text('.hero') and '₹' in A.inner_text('.hero'), A.inner_text('.hero'))
             A.screenshot(path='/tmp/p3_zakat.png', full_page=True)
             ok('assumptions disclosed', 'Assumptions' in A.inner_text('main') and 'not subtracted' in A.inner_text('main'))
             A.click('#gold'); A.wait_for_selector('#f-amount'); A.fill('#f-amount', '100'); sheet_save(A)

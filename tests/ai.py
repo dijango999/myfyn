@@ -30,6 +30,8 @@ def gemini(route):
     if r.url.split('?')[0].endswith('/models'):
         return route.fulfill(json={'models': [{'name': 'models/gemini-2.0-flash', 'supportedGenerationMethods': ['generateContent']}, {'name': 'models/gemini-2.5-flash', 'supportedGenerationMethods': ['generateContent']}, {'name': 'models/gemini-2.5-flash-image', 'supportedGenerationMethods': ['generateContent']}, {'name': 'models/embedding-001', 'supportedGenerationMethods': ['embedContent']}]}, headers=h)
     body = json.loads(r.post_data); SENT.append((r.url, body))
+    if 'registration card' in json.dumps(body):
+        return route.fulfill(json={'candidates': [{'content': {'parts': [{'text': json.dumps({'make': 'Toyota', 'model': 'Land Cruiser', 'year': 2022, 'reg': 'Dubai A 12345', 'vin': 'JTMHV05J804123456', 'regExp': '2027-03-14', 'insuranceExp': '2027-03-10', 'fuel': 'petrol', 'country': 'AE', 'regDate': '2022-03-15'})}]}}]}, headers=h)
     if body.get('generationConfig', {}).get('responseMimeType') == 'application/json':
         return route.fulfill(json={'candidates': [{'content': {'parts': [{'text': json.dumps({'merchant': 'Lulu Hypermarket', 'amount': 128.5, 'currency': 'AED', 'date': '2026-12-02', 'category': 'Groceries', 'notes': 'weekly shop'})}]}}]}, headers=h)
     return route.fulfill(json={'candidates': [{'content': {'parts': [{'text': 'You spent **AED 456.20** on groceries.\n\n- Carrefour: AED 456.20'}]}}]}, headers=h)
@@ -136,6 +138,45 @@ def main():
             ok('the new type is saved and offered next time', 'Maid salary' in json.dumps(A.evaluate("import('/js/store.js').then(V => V.settings().customOpts)")) and 'Maid salary' in A.inner_text('main'), A.inner_text('main')[:300])
             A.evaluate("document.querySelector('#lockBtn').click()"); A.wait_for_selector('#pw')
             ok('chat hidden and cleared when locked', not A.is_visible('#aiFab') and A.locator('.ai-msg.me').count() == 0)
+            # Vehicle: scan the registration card (front and back) and the form fills in
+            A.reload(); A.wait_for_selector('.hero', timeout=20000); A.wait_for_timeout(500)
+            A.evaluate("document.querySelector('.tab[data-go=more]').click()"); A.wait_for_selector('.row[data-go=vehicles]')
+            A.evaluate("document.querySelector('.row[data-go=vehicles]').click()"); A.wait_for_selector('#add'); A.click('#add'); A.wait_for_selector('#vup', state='attached')
+            A.set_input_files('#vup', files=[{'name': 'front.png', 'mimeType': 'image/png', 'buffer': PNG}, {'name': 'back.png', 'mimeType': 'image/png', 'buffer': PNG}])
+            A.wait_for_selector('#vmsg:has-text("Filled")', timeout=8000)
+            vals = A.evaluate("['name','make','model','year','reg','vin','regExp','insuranceExp','fuel','country','pdate'].map(k => document.querySelector('#f-' + k).value)")
+            ok('the registration card fills the vehicle form', vals == ['Toyota Land Cruiser', 'Toyota', 'Land Cruiser', '2022', 'Dubai A 12345', 'JTMHV05J804123456', '2027-03-14', '2027-03-10', 'petrol', 'AE', '2022-03-15'], vals)
+            ok('both sides are sent to Gemini', len([p for p in SENT[-1][1]['contents'][0]['parts'] if 'inline_data' in p]) == 2)
+            A.click('#fok'); A.wait_for_timeout(1200)
+            ok('the vehicle is saved with the card details', 'Dubai A 12345' in json.dumps(A.evaluate("import('/js/store.js').then(V => V.docNames().map(n => V.records(n)))")))
+
+            # App lock: set a passcode, it is asked on the next open, wrong code refused, right code opens
+            A.evaluate("document.querySelector('.tab[data-go=more]').click()"); A.wait_for_selector('.row[data-go=security]')
+            A.evaluate("document.querySelector('.row[data-go=security]').click()"); A.wait_for_selector('[data-act=pc-set]')
+            A.click('[data-act=pc-set]'); A.wait_for_selector('#pc1'); A.wait_for_timeout(700); A.fill('#pc1', '246810'); A.fill('#pc2', '246811'); A.click('#pcok')
+            ok('two different passcodes are refused', 'different' in A.inner_text('#pcerr'))
+            A.fill('#pc2', '246810'); A.click('#pcok'); A.wait_for_timeout(1500)
+            lk = A.evaluate("import('/js/store.js').then(V => V.settings().appLock)")
+            ok('the passcode is kept only as a hash in the encrypted vault', lk and 'h' in lk and '246810' not in json.dumps(lk), lk)
+            ok('security shows the passcode is on', 'Change passcode' in A.inner_text('main'))
+            A.reload(); A.wait_for_selector('#pinlock #plin', timeout=20000)
+            ok('MyFin asks for the passcode when it opens', A.is_visible('#pinlock'))
+            ok('the passcode field can be filled by a password manager', A.get_attribute('#plin', 'autocomplete') == 'current-password' and A.get_attribute('#plin', 'type') == 'password')
+            for k in '111111': A.click(f'.pl-k[data-k="{k}"]')
+            A.wait_for_timeout(800); ok('a wrong passcode is refused', A.is_visible('#pinlock') and 'Wrong' in A.inner_text('#plerr'))
+            A.fill('#plin', '246810'); A.wait_for_selector('#pinlock', state='detached', timeout=5000); A.wait_for_selector('.hero', timeout=8000)
+            ok('the right passcode opens MyFin', A.is_visible('.hero'))
+            # Zoom is blocked
+            vp = A.get_attribute('meta[name=viewport]', 'content')
+            ok('zoom is turned off', 'user-scalable=no' in vp and 'maximum-scale=1' in vp, vp)
+            prevented = A.evaluate("(() => { const e = new WheelEvent('wheel', { ctrlKey: true, cancelable: true, deltaY: -10 }); window.dispatchEvent(e); return e.defaultPrevented; })()")
+            ok('trackpad pinch zoom is stopped', prevented is True)
+            # turning it off again
+            A.evaluate("document.querySelector('.tab[data-go=more]').click()"); A.wait_for_selector('.row[data-go=security]')
+            A.evaluate("document.querySelector('.row[data-go=security]').click()"); A.wait_for_selector('[data-act=pc-off]')
+            A.click('[data-act=pc-off]'); A.wait_for_selector('.sheet [data-r="1"]'); A.click('.sheet [data-r="1"]'); A.wait_for_timeout(1200)
+            A.reload(); A.wait_for_selector('.hero', timeout=20000)
+            ok('with the passcode off MyFin opens straight away', not A.query_selector('#pinlock'))
             real = [e for e in errors if 'Failed to load resource' not in e]; ok('no script errors', not real, real[:3])
             b.close()
     finally:
