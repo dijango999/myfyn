@@ -51,3 +51,33 @@ MyFin can suggest bills and receipts from your Gmail. It needs a free Google cli
 5. Copy the client ID (ends with `.apps.googleusercontent.com`). In MyFin: More → Financial inbox → paste it → Connect Gmail.
 
 MyFin reads only the sender, subject and a short preview, keeps the amount, due date and sender, and never sends mail. The sign-in lasts about an hour; Google shows its consent screen each time you reconnect. While the app is in Testing mode Google may ask you to re-approve about every 7 days.
+
+## Optional: Family companion (for the person who runs the India household)
+
+They record what they spend on their own phone; it arrives in MyFin on their account. They never see your data.
+
+**On your phone (MyFin):**
+1. More › **Family companion** › Set up. Enter their name; MyFin creates an INR account for them (or pick an existing one).
+2. **Send money** whenever you transfer money to them, so MyFin knows what they received.
+3. **Their phone** › Share link. Send the link to them (WhatsApp is fine: it holds only a public "drop box" key).
+
+**On their phone:**
+1. Open the link in Safari (iPhone) or Chrome, enter their name, tap **Use this phone as companion**.
+2. Sign in with **their own** Microsoft account. MyFin asks only for its own folder in their OneDrive.
+3. Share › **Add to Home Screen** (so the phone keeps the app's data).
+4. Under *Finish setting up*: **Share code** (send it to you), then **open it in OneDrive** › Share › your Microsoft
+   email › *Can view*. Tick "I've sent the code and shared the folder".
+5. From then on: **+ Add expense** after each payment: amount, what for, type, for whom (Kids, Parents, …).
+
+**Back on your phone:** Family companion › **Connect folder** › paste the code. Microsoft asks once to let MyFin read
+files shared with you (`Files.Read.All`); for personal accounts this needs no change to the app registration.
+MyFin then checks for new entries whenever you open the Family screen (at most every 10 minutes), or when you tap
+**Check for new entries**.
+
+If you later remove the permission: account.live.com/consent/Manage › MyFyn.
+
+## Optional: Calendar reminders
+
+More › **Calendar reminders** › choose when to be reminded › **Add to Calendar**. Your phone's Calendar then reminds
+you of bills, renewals, school fees, card payments, EMIs and the next Zakat year, even when MyFin is closed.
+Amounts are left out unless you tick the box. Add to Calendar again after big changes.
