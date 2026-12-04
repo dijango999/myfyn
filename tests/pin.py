@@ -16,7 +16,7 @@ def main():
             A.fill('#pw1', PW); A.fill('#pw2', PW); A.click('#next'); A.wait_for_selector('#rk')
             RK = '-'.join(A.eval_on_selector_all('#rk span', 'e => e.map(x => x.textContent)')); A.check('#saved'); A.click('#next')
             A.fill('#last', RK[-4:]); A.click('#create'); A.wait_for_selector('.hero', timeout=15000)
-            A.wait_for_selector('#pn1', timeout=5000); ok('first-time PIN offer appears', True)
+            A.wait_for_selector("#pn1", timeout=8000); ok('first-time PIN offer appears', True)
             A.fill('#pn1', '1234'); A.fill('#pn2', '1235'); A.click('#pdo'); A.wait_for_timeout(200)
             ok('mismatched PINs refused', 'differ' in A.inner_text('#pnerr'))
             A.fill('#pn2', '1234'); A.click('#pdo'); A.wait_for_timeout(600)

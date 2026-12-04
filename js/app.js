@@ -421,7 +421,7 @@ async function afterUnlock(first = false) {
   applySettings(); setChrome(true); armIdle();
   await show('home');
   if (first) toast('Your encrypted vault is ready');
-  if (!Q.hasPin() && !Q.asked()) setTimeout(() => pinSheet(true), 900);
+  if (!Q.hasPin() && !Q.asked()) setTimeout(() => pinSheet(true), 3200);
   V.dailyBackup().then((f) => f && show(UI.screen === 'security' ? 'security' : UI.screen)).catch(() => {});
 }
 

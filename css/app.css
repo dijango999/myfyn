@@ -94,7 +94,7 @@ button.row:hover { background: var(--surface-2); }
 .field { display: grid; gap: 6px; margin: 12px 0; }
 .field label { font-size: 14px; font-weight: 600; }
 .field input, .field select { width: 100%; min-height: 52px; padding: 0 16px; border-radius: 14px; border: 1px solid var(--line); background: var(--field); font-size: 16px; }
-.field input:focus, .field select:focus { outline: none; border-color: var(--emerald); box-shadow: 0 0 0 3px color-mix(in srgb, var(--emerald) 30%, transparent); }
+.field input:focus, .field select:focus { outline: none; border-color: var(--amber); box-shadow: 0 0 0 3px color-mix(in srgb, var(--amber) 30%, transparent); }
 .field .hint { font-size: 13px; color: var(--soft); }
 .meter { height: 6px; border-radius: 99px; background: var(--surface-2); overflow: hidden; } .meter i { display: block; height: 100%; width: 0; border-radius: inherit; transition: width .3s, background .3s; }
 .check { display: flex; gap: 12px; align-items: flex-start; margin: 14px 0; font-size: 15px; } .check input { width: 22px; height: 22px; margin-top: 1px; accent-color: var(--emerald); flex: none; }
@@ -110,8 +110,8 @@ button.row:hover { background: var(--surface-2); }
 .hide-amounts .amt { filter: blur(9px); user-select: none; }
 
 /* ---------- sheet & toast ---------- */
-.sheet-wrap { position: fixed; inset: 0; z-index: 40; background: rgba(4, 8, 16, .55); display: grid; align-items: end; justify-items: center; }
-.sheet { width: min(560px, 100%); max-height: 88vh; overflow: auto; background: var(--surface); border: 1px solid var(--line); border-radius: 26px 26px 0 0; padding: 22px 20px calc(22px + var(--safe-b)); box-shadow: var(--shadow); }
+.sheet-wrap { position: fixed; inset: 0; z-index: 40; background: rgba(2, 2, 4, .72); -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px); display: grid; align-items: end; justify-items: center; }
+.sheet { width: min(560px, 100%); max-height: 88vh; overflow: auto; background: color-mix(in srgb, var(--bg) 90%, #fff 10%); border: 1px solid var(--line); border-radius: 26px 26px 0 0; padding: 22px 20px calc(22px + var(--safe-b)); box-shadow: var(--shadow); }
 .sheet h2 { margin-top: 4px; }
 .toast { position: fixed; left: 50%; bottom: calc(96px + var(--safe-b)); transform: translateX(-50%); z-index: 60; padding: 12px 16px; border-radius: 14px; background: #0F1D33; color: #fff; font-size: 14.5px; font-weight: 600; box-shadow: var(--shadow); opacity: 0; pointer-events: none; max-width: calc(100% - 32px); }
 .spin { width: 22px; height: 22px; border-radius: 50%; border: 2.5px solid currentColor; border-right-color: transparent; animation: sp 0.8s linear infinite; display: inline-block; } @keyframes sp { to { transform: rotate(360deg); } }
