@@ -105,7 +105,7 @@ async function prfGet(creds) {
   const evalByCredential = {}; for (const c of creds) evalByCredential[c.credId] = { first: unb64(c.prfSalt) };
   const a = await navigator.credentials.get({ publicKey: {
     challenge: randomBytes(32), rpId: location.hostname, userVerification: 'required', timeout: 60000,
-    allowCredentials: creds.map((c) => ({ type: 'public-key', id: unb64u(c.credId) })), extensions: { prf: { evalByCredential } },
+    hints: ['client-device'], allowCredentials: creds.map((c) => ({ type: 'public-key', id: unb64u(c.credId) })), extensions: { prf: { evalByCredential } },
   } });
   const out = a.getClientExtensionResults()?.prf?.results?.first;
   if (!out) throw new Error(`${bioName()} worked, but this browser can't unlock with it — use Safari, or your master password.`);
@@ -120,7 +120,7 @@ export async function addPasskey(dataKeyRaw) {
     user: { id: randomBytes(16), name: 'MyFin vault', displayName: 'MyFin vault' },
     challenge: randomBytes(32), pubKeyCredParams: [{ type: 'public-key', alg: -7 }, { type: 'public-key', alg: -257 }],
     authenticatorSelection: { authenticatorAttachment: 'platform', residentKey: 'preferred', userVerification: 'required' },
-    timeout: 60000, extensions: { prf: { eval: { first: prfSalt } } },
+    timeout: 60000, hints: ['client-device'], extensions: { prf: { eval: { first: prfSalt } } },
   } });
   const credId = b64u(new Uint8Array(c.rawId));
   const ext = c.getClientExtensionResults()?.prf;
