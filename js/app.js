@@ -1,4 +1,4 @@
-// MyFyn — phase 1: secure foundation.
+// MyFin — phase 1: secure foundation.
 import { CONFIG } from './config.js';
 import * as A from './auth.js';
 import * as V from './store.js';
@@ -144,8 +144,8 @@ const passwordRules = (pw) => {
 
 const SCREENS = {
   needClient: () => `
-    <h1>Connect MyFyn to Microsoft</h1>
-    <p class="lead">MyFyn needs its own Microsoft app registration so it can reach only <b>OneDrive › Apps › MyFyn</b>. Paste its Application (client) ID once on this device.</p>
+    <h1>Connect MyFin to Microsoft</h1>
+    <p class="lead">MyFin needs its own Microsoft app registration so it can reach only <b>OneDrive › Apps › MyFyn</b>. Paste its Application (client) ID once on this device.</p>
     <div class="field"><label for="cid">Application (client) ID</label><input id="cid" autocomplete="off" spellcheck="false" placeholder="00000000-0000-0000-0000-000000000000"></div>
     <p class="err" id="err"></p>
     <div class="btn-row"><button class="btn primary wide" id="save">Save and continue</button></div>`,
@@ -157,7 +157,7 @@ const SCREENS = {
       <p class="lead" style="margin:0 auto">Everything is encrypted on this device before it reaches your OneDrive. Microsoft can't read it, and neither can anyone else.</p>
       <p class="err">${esc(error || '')}</p>
       <button class="btn primary wide" id="signin" style="max-width:340px">Sign in with Microsoft</button>
-      <p class="small">MyFyn can only open its own folder: OneDrive › Apps › MyFyn.</p>
+      <p class="small">MyFin can only open its own folder: OneDrive › Apps › MyFyn.</p>
     </div>`,
 
   connecting: ({ text } = {}) => `<div class="center"><span class="spin gold"></span><p class="small">${esc(text || 'Opening your vault…')}</p></div>`,
@@ -165,7 +165,7 @@ const SCREENS = {
   create1: () => `
     <div class="steps"><i class="on"></i><i></i><i></i></div>
     <h1>Create your master password</h1>
-    <p class="lead">It unlocks MyFyn on every device. It is not your Microsoft password and it is never sent anywhere.</p>
+    <p class="lead">It unlocks MyFin on every device. It is not your Microsoft password and it is never sent anywhere.</p>
     <div class="field"><label for="pw1">Master password</label><input id="pw1" type="password" autocomplete="new-password" minlength="12"><div class="meter"><i id="meter"></i></div><span class="hint" id="pwhint">At least 12 characters. A short sentence works well.</span></div>
     <div class="field"><label for="pw2">Type it again</label><input id="pw2" type="password" autocomplete="new-password"></div>
     <p class="err" id="err"></p>
@@ -193,7 +193,7 @@ const SCREENS = {
     return `
     <div class="center" style="min-height:52vh">
       <span class="icon-btn" style="width:64px;height:64px;border-radius:20px">${ICON.lock}</span>
-      <h1 style="margin:0">MyFyn is locked</h1>
+      <h1 style="margin:0">MyFin is locked</h1>
       <p class="lead" style="margin:0 auto">${esc(A.who()?.username || '')}</p>
     </div>
     ${bio ? `<div class="btn-row"><button class="btn gold wide" id="bio">${ICON.face} Unlock with ${C.bioName()}</button></div>` : ''}
@@ -243,7 +243,7 @@ const SCREENS = {
     <h2>Account</h2>
     <div class="card list">
       <div class="row"><span class="ic">${ICON.user}</span><span><b>${esc(A.who()?.name || 'Microsoft account')}</b><span class="s">${esc(A.who()?.username || '')}</span></span><span></span></div>
-      <button class="row" data-act="signout"><span class="ic bad">${ICON.out}</span><span><b>Sign out</b><span class="s">Locks MyFyn and ends the Microsoft session on this device</span></span><span class="end">${ICON.chev}</span></button>
+      <button class="row" data-act="signout"><span class="ic bad">${ICON.out}</span><span><b>Sign out</b><span class="s">Locks MyFin and ends the Microsoft session on this device</span></span><span class="end">${ICON.chev}</span></button>
     </div>`;
   },
 
@@ -266,7 +266,7 @@ const SCREENS = {
       <div class="field"><label>Hide amounts when opening</label>${seg('hideAmounts', [['false', 'Show'], ['true', 'Hide']])}</div>
       <div class="field"><label>Lock after</label>${seg('lockMinutes', [['1', '1 min'], ['5', '5 min'], ['10', '10 min'], ['15', '15 min']])}</div>
     </div>
-    <p class="small" style="text-align:center">MyFyn ${CONFIG.version} · phase 2</p>`;
+    <p class="small" style="text-align:center">MyFin ${CONFIG.version} · phase 2</p>`;
   },
 };
 
@@ -400,7 +400,7 @@ const actions = {
     $('#sheetBody').innerHTML = `<h2>Backup from ${esc(new Date(snap.created).toLocaleString())}</h2>
       <div class="list"><div class="row"><span class="ic ok">${ICON.check}</span><span><b>Integrity check passed</b><span class="s">Decrypted and unaltered</span></span><span></span></div>
       <div class="row"><span class="ic">${ICON.history}</span><span><b>${Object.keys(snap.files).length} documents · ${count} records</b><span class="s">Made on ${esc(snap.device)} (${esc(snap.reason)})</span></span><span></span></div></div>
-      <p class="small">Restoring replaces what is in MyFyn now. A backup of the current state is taken first, so this can be undone.</p>
+      <p class="small">Restoring replaces what is in MyFin now. A backup of the current state is taken first, so this can be undone.</p>
       <div class="btn-row"><button class="btn primary wide" id="do">Restore this backup</button><button class="btn wide" id="x">Cancel</button></div>`;
     $('#sheetBody').querySelectorAll('button').forEach(press);
     $('#x').addEventListener('click', closeSheet);
@@ -439,7 +439,7 @@ const actions = {
     });
   },
   'rk-hint'() {
-    openSheet(`<h2>Recovery key reminder</h2><p class="lead">Shown whenever MyFyn asks for your recovery key. Say <b>where</b> it is, never the key itself.</p>
+    openSheet(`<h2>Recovery key reminder</h2><p class="lead">Shown whenever MyFin asks for your recovery key. Say <b>where</b> it is, never the key itself.</p>
       <div class="field"><input id="h" maxlength="140" value="${esc(recoveryHint())}"></div><p class="err" id="herr"></p>
       <div class="btn-row"><button class="btn primary wide" id="do">Save</button><button class="btn wide" id="x">Cancel</button></div>`, (b) => {
       $('#x', b).addEventListener('click', closeSheet);
@@ -470,7 +470,7 @@ const actions = {
     try { await V.removePasskey(b.dataset.id); toast('Removed'); show('security'); } catch (e) { toast(e.message); }
   },
   async signout() {
-    if (!await ask({ title: 'Sign out of MyFyn?', text: 'MyFyn locks and you sign out of Microsoft in this browser. Your data stays in OneDrive.', ok: 'Sign out', danger: true })) return;
+    if (!await ask({ title: 'Sign out of MyFin?', text: 'MyFin locks and you sign out of Microsoft in this browser. Your data stays in OneDrive.', ok: 'Sign out', danger: true })) return;
     V.lock(); A.signOut({ everywhere: true });
   },
 };

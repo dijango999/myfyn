@@ -4,7 +4,7 @@
 //   db/manifest.bin         encrypted: which random file name holds which document
 //   db/<random>.bin         encrypted documents
 //   backups/<date>-<id>.bin encrypted snapshots of every document
-//   inbox/                  items sealed to MyFyn's inbox key by other apps (phase 3+)
+//   inbox/                  items sealed to MyFin's inbox key by other apps (phase 3+)
 import { CONFIG } from './config.js';
 import * as D from './drive.js';
 import * as C from './crypto.js';
@@ -36,7 +36,7 @@ export async function loadKeyring() {
   const f = await D.readText(KEYRING);
   if (!f) { S.keyring = null; S.keyringETag = null; return null; }
   const k = JSON.parse(f.text);
-  if (k.format !== 'myfyn-keyring' || k.v !== 1) throw new Error('keyring.json is not a MyFyn keyring.');
+  if (k.format !== 'myfyn-keyring' || k.v !== 1) throw new Error('keyring.json is not a MyFin keyring.');
   S.keyring = k; S.keyringETag = f.eTag; return k;
 }
 async function saveKeyring(next) {
@@ -46,7 +46,7 @@ async function saveKeyring(next) {
 
 /** First run: create keys, keyring, manifest and the first documents. */
 export async function createVault(password, recoveryKey) {
-  if (await D.stat(KEYRING)) throw new Error('A MyFyn vault already exists in this OneDrive. Unlock it instead.');
+  if (await D.stat(KEYRING)) throw new Error('A MyFin vault already exists in this OneDrive. Unlock it instead.');
   const dk = await C.newDataKey();
   const pk = await C.passwordKey(password, { ops: CONFIG.kdf.ops, memMiB: CONFIG.kdf.memMiB });
   const inbox = await C.newInboxKeys();
@@ -153,7 +153,7 @@ async function loadAll() {
   const m = await D.readText(MANIFEST);
   if (!m) { S.manifest = { schema: SCHEMA, files: {}, created: now() }; S.manifestETag = null; S.docs.clear(); return; }
   S.manifest = await C.open(S.dk.key, 'manifest', m.text); S.manifestETag = m.eTag;
-  if (S.manifest.schema > SCHEMA) throw new Error('This vault was saved by a newer MyFyn. Reload to update the app.');
+  if (S.manifest.schema > SCHEMA) throw new Error('This vault was saved by a newer MyFin. Reload to update the app.');
   S.docs.clear(); S.damaged.clear();
   await Promise.all(Object.entries(S.manifest.files).map(async ([name, id]) => {
     const f = await D.readText(`db/${id}.bin`);
@@ -186,7 +186,7 @@ function mergeDocs(local, remote) {
 export async function mutate(name, fn) {
   if (!S.dk) throw new Error('Locked — unlock to make changes.');
   if (S.damaged.has(name)) throw new Error(`"${name}" is damaged or missing in OneDrive — restore a backup from Security before changing it.`);
-  if (!navigator.onLine) { emit('status', { state: 'offline' }); throw new D.DriveError('You are offline — MyFyn can only save when connected.', 0, 'offline'); }
+  if (!navigator.onLine) { emit('status', { state: 'offline' }); throw new D.DriveError('You are offline — MyFin can only save when connected.', 0, 'offline'); }
   const cur = S.docs.get(name) || { id: null, eTag: null, data: emptyDoc() };
   const before = clone(cur.data.records);
   const recs = clone(cur.data.records);

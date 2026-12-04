@@ -116,8 +116,8 @@ async function prfGet(creds) {
 export async function addPasskey(dataKeyRaw) {
   const prfSalt = randomBytes(32);
   const c = await navigator.credentials.create({ publicKey: {
-    rp: { name: 'MyFyn', id: location.hostname },
-    user: { id: randomBytes(16), name: 'MyFyn vault', displayName: 'MyFyn vault' },
+    rp: { name: 'MyFin', id: location.hostname },
+    user: { id: randomBytes(16), name: 'MyFin vault', displayName: 'MyFin vault' },
     challenge: randomBytes(32), pubKeyCredParams: [{ type: 'public-key', alg: -7 }, { type: 'public-key', alg: -257 }],
     authenticatorSelection: { authenticatorAttachment: 'platform', residentKey: 'preferred', userVerification: 'required' },
     timeout: 60000, extensions: { prf: { eval: { first: prfSalt } } },
@@ -133,7 +133,7 @@ export async function addPasskey(dataKeyRaw) {
 /** Unlocks with any registered passkey. Returns the raw data key. */
 export async function unlockWithPasskey(passkeys) {
   const { credId, secret } = await prfGet(passkeys);
-  const w = passkeys.find((p) => p.credId === credId); if (!w) throw new Error('This passkey is not registered with MyFyn.');
+  const w = passkeys.find((p) => p.credId === credId); if (!w) throw new Error('This passkey is not registered with MyFin.');
   const kek = await hkdfKey(secret, 'myfyn-passkey-v1'); zero(secret);
   try { return await unwrap(kek, w, 'myfyn:dk:passkey'); } catch { throw new Error(`${bioName()} key doesn't match — use your master password.`); }
 }

@@ -1,6 +1,6 @@
 {
-  "name": "MyFyn",
-  "short_name": "MyFyn",
+  "name": "MyFin",
+  "short_name": "MyFin",
   "description": "Private family finances for the UAE and India, encrypted in your own OneDrive.",
   "start_url": "./",
   "scope": "./",

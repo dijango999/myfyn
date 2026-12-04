@@ -193,9 +193,9 @@ export function install(ctx) {
 
   function reconcile(id) {
     const D = load(), a = D.acc[id], liab = L.isLiability(a);
-    openSheet(`<h2>Check ${esc(a.name)}</h2><p class="lead">What does your bank or statement show right now? MyFyn calculates ${money(owed(a, D.bal[id]), a.currency)}.</p>
+    openSheet(`<h2>Check ${esc(a.name)}</h2><p class="lead">What does your bank or statement show right now? MyFin calculates ${money(owed(a, D.bal[id]), a.currency)}.</p>
       <div class="field"><label for="rv">${liab ? 'Amount owed' : 'Balance'} (${esc(a.currency)})</label><input id="rv" inputmode="decimal" value="${M.toInput(owed(a, D.bal[id]), a.currency)}"></div>
-      <p class="small">If it differs, MyFyn records a balance adjustment so the two match, and marks the balance as verified today.</p>
+      <p class="small">If it differs, MyFin records a balance adjustment so the two match, and marks the balance as verified today.</p>
       <p class="err" id="rerr"></p><div class="btn-row"><button class="btn primary wide" id="do">Save</button><button class="btn wide" id="x">Cancel</button></div>`, (b) => {
       b.querySelector('#x').addEventListener('click', closeSheet);
       b.querySelector('#do').addEventListener('click', async () => {
@@ -527,7 +527,7 @@ export function install(ctx) {
       const lines = [['Date', 'Type', 'Amount', 'Currency', 'Account', 'To account', 'Received', 'Category', 'Merchant', 'Country', 'Member', 'Reference', 'Notes'].join(',')];
       for (const t of D.tx.filter((x) => keys.has(M.monthKey(x.date))).reverse()) lines.push([t.date, L.TX_TYPES[t.type]?.label, M.toInput(t.amount, t.currency), t.currency, D.acc[t.account]?.name, D.acc[t.toAccount]?.name, t.toAmount != null ? M.toInput(t.toAmount, D.acc[t.toAccount]?.currency) : '', cn(t.category || ''), t.merchant, t.country, t.member, t.reference, t.notes].map(q).join(','));
       const blob = new Blob([lines.join('\n')], { type: 'text/csv' }), a = document.createElement('a');
-      a.href = URL.createObjectURL(blob); a.download = `MyFyn ${end}.csv`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+      a.href = URL.createObjectURL(blob); a.download = `MyFin ${end}.csv`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 4000);
       V.log('export', `Exported ${lines.length - 1} transactions as CSV`);
     });
   };
