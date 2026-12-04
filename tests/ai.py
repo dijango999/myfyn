@@ -1,5 +1,5 @@
 """Ask Gemini (fake Gemini API), Google/Gemini keys read from OneDrive files, and Home's 30-day bills total. Synthetic data."""
-import os, subprocess, sys, time, json
+import os, subprocess, sys, time, json, urllib.parse
 _d = os.path.dirname(os.path.abspath(__file__))
 exec(open(os.path.join(_d, 'run.py')).read().split('def main():')[0])
 exec('def create_vault' + open(os.path.join(_d, 'phase5.py')).read().split('def create_vault', 1)[1].split('def main():')[0])
@@ -13,6 +13,14 @@ def gmail(route):
     if '/messages?' in u: return route.fulfill(json={'messages': [{'id': k} for k in GM]}, headers=h)
     k = u.split('/messages/')[1].split('?')[0]; f, s, sn, d = GM[k]
     route.fulfill(json={'id': k, 'snippet': sn, 'payload': {'headers': [{'name': 'From', 'value': f}, {'name': 'Subject', 'value': s}, {'name': 'Date', 'value': d}]}}, headers=h)
+TOK = []
+def google_token(route):
+    h = {'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': '*'}
+    if route.request.method == 'OPTIONS': return route.fulfill(status=204, headers=h)
+    f = dict(urllib.parse.parse_qsl(route.request.post_data)); TOK.append(f)
+    if f.get('client_secret') != 'GOCSPX-' + 'a' * 28: return route.fulfill(status=400, json={'error': 'invalid_client'}, headers=h)
+    if f['grant_type'] == 'authorization_code': return route.fulfill(json={'access_token': 'at1', 'expires_in': 3599, 'refresh_token': 'rt1'}, headers=h)
+    return route.fulfill(json={'access_token': 'at2', 'expires_in': 3599}, headers=h)
 PNG = bytes.fromhex('89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c4890000000d49444154789c6360000002000100ffff03000006000557bfabd40000000049454e44ae426082')
 def gemini(route):
     h = {'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': '*', 'Access-Control-Allow-Methods': 'GET,POST'}
@@ -32,7 +40,7 @@ def main():
     try:
         with sync_playwright() as p:
             b = p.chromium.launch(executable_path=CHROME, args=['--no-sandbox'])
-            ctx, A = new_page(b, 'A', errors); ctx.route('https://generativelanguage.googleapis.com/**', gemini); ctx.route('https://gmail.googleapis.com/**', gmail)
+            ctx, A = new_page(b, 'A', errors); ctx.route('https://generativelanguage.googleapis.com/**', gemini); ctx.route('https://gmail.googleapis.com/**', gmail); ctx.route('https://oauth2.googleapis.com/token', google_token)
             create_vault(A)
             ok('chat button shows once unlocked', A.is_visible('#aiFab'))
             A.click('#aiFab'); A.wait_for_selector('#aiRetry')
@@ -93,9 +101,20 @@ def main():
             A.evaluate("import('/js/store.js').then(V => V.setSetting('gmailClientId', '625951852097-abc123.apps.googleusercontent.com'))")
             A.click('.tab[data-go=activity]'); A.wait_for_timeout(300); A.click('.tab[data-go=home]'); A.wait_for_selector('.hero')
             ok('Home offers to reconnect Gmail when the sign-in has expired', A.is_visible('#gmRe'))
-            A.evaluate("sessionStorage.setItem('myfyn.gm', JSON.stringify({ t: 'tok', exp: Date.now() + 3e6 }))")
+            # Long-lived Gmail: the client secret is in the OneDrive file; coming back from Google with a code keeps a refresh token
+            FILES['MyFin Google Client ID.rtf']['body'] = r'{\rtf1 625951852097-abc123.apps.googleusercontent.com\par GOCSPX-' + 'a' * 28 + r'\par }'
+            A.evaluate("sessionStorage.setItem('myfyn.gm.state', 'st2'); sessionStorage.setItem('myfyn.gm.ver', 'v'.repeat(43)); sessionStorage.setItem('myfyn.gm.back', 'inbox')")
+            A.evaluate("import('/js/store.js').then(V => V.setSetting('gmailClientSecret', 'GOCSPX-' + 'a'.repeat(28)))")
+            A.goto(A.url.split('?')[0].split('#')[0] + '?code=abc&state=st2'); A.wait_for_selector('#gscan', timeout=20000); A.wait_for_timeout(1500)
+            ok('returning from Google with a code: tokens fetched with the secret and PKCE verifier', any(f.get('grant_type') == 'authorization_code' and f.get('code') == 'abc' and f.get('code_verifier') == 'v' * 43 for f in TOK), TOK)
+            ok('the refresh token is kept in the encrypted vault, the address is cleaned', A.evaluate("import('/js/store.js').then(V => V.settings().gmailRefresh)") == 'rt1' and '?code' not in A.url)
+            ok('Gmail shows as staying signed in', 'stays signed in' in A.inner_text('main'), A.inner_text('main')[:600])
+            A.evaluate("sessionStorage.removeItem('myfyn.gm')")   # the hour is up
+            A.evaluate("import('/js/store.js').then(V => V.mutate('inbox', r => { for (const k of Object.keys(r)) delete r[k]; }))")
+            pass
             # refresh = data, update = Settings
             A.click('#refreshBtn'); A.wait_for_timeout(2500)
+            ok('after the hour, refresh gets a new token silently', any(f.get('grant_type') == 'refresh_token' and f.get('refresh_token') == 'rt1' for f in TOK), TOK)
             ok('refresh also checks Gmail', 'DEWA' in json.dumps(A.evaluate("import('/js/store.js').then(V => V.records('inbox'))")))
             ok('refresh gets the latest data without offering an app update', A.locator('[data-r="1"]').count() == 0 and A.get_attribute('#refreshBtn', 'aria-label') == 'Refresh data')
             nav(A, 'settings'); A.wait_for_selector('#updateApp'); A.click('#updateApp'); A.wait_for_selector('[data-r="0"]')

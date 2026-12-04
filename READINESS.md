@@ -1,4 +1,4 @@
-# MyFin readiness review (v0.5.0, December 2026)
+# MyFin readiness review (v0.8.0, December 2026)
 
 An honest look at what is ready, what was only tested against stand-ins, and what to do before relying on MyFin
 as the only record of the family's money.
@@ -7,9 +7,10 @@ as the only record of the family's money.
 
 **Ready for daily use by you, with two conditions:**
 
-1. **Keep the recovery key safe** (since v0.7.0 there is no master password or PIN: MyFin opens straight away on
-   devices it knows, and a new device is set up once with the recovery key). If every device forgets MyFin and the
-   recovery key is lost, the data cannot be opened by anyone.
+1. **Protect your Microsoft account** (since v0.8.0 MyFin opens with the Microsoft sign-in alone: no master
+   password, PIN or recovery key, by the owner's choice). The files in OneDrive stay encrypted, but the key to them is
+   kept in the same folder, so anyone who gets into the Microsoft account can open MyFin. Keep two-step verification
+   on at account.microsoft.com/security.
 2. **Try each outside connection once on your real accounts** (list below). Gmail, My Gold and the family
    companion have only been tested against fake versions of Google and OneDrive.
 
@@ -26,12 +27,13 @@ All tests use synthetic data, a fake OneDrive/Gmail served inside the test brows
 | Accounts, transactions, budgets, reports | `tests/phase2.py`, `tests/ledger.test.mjs` | 31 + 33 |
 | Bills, claims, Zakat, property, vehicles, education | `tests/phase3.py` | 26 |
 | Statement import, Gmail inbox | `tests/phase4.py`, `tests/parse.test.mjs` | 20 + 26 |
-| PIN, quick open, refresh token, My Gold link | `pin.py`, `quick.py`, `rt.py`, `goldlink.py` | 17 + 7 + 5 + 16 |
+| Refresh token, My Gold link | `rt.py`, `goldlink.py` | 5 + 16 |
+| Gemini, scan a bill, due card, notifications, long-lived Gmail | `tests/ai.py` | 34 |
 | **Phase 5**: connected services, calendar reminders, security & cost check | `tests/phase5.py`, `tests/ics.test.mjs` | 28 + 21 |
 | **Phase 6**: large vault performance | `tests/perf.py` | 7 |
 | **Phase 6**: damage, missing files, failed saves, keyring tamper, backup cap | `tests/recovery.py` | 19 |
 | **Phase 7**: family companion, two phones, two OneDrives | `tests/family.py`, `tests/famitem.test.mjs` | 33 + 20 |
-| **Total** | | **340, all passing** |
+| **Total** | | **all passing** |
 
 ### Performance (Mac, M-series, fake OneDrive with no network delay)
 
@@ -51,12 +53,12 @@ family year (2,000 to 4,000 transactions) is well under 1 MB, so this is not a c
 | A data file is deleted from OneDrive | Treated as damaged (not as empty); restore recreates it | yes |
 | A save fails half-way (server error) | Status shows the error; the change stays pending and goes out with the next save | yes |
 | OneDrive busy (503/429) | Retried automatically with back-off | yes |
-| Password lock in `keyring.json` altered | Refused as a wrong password (no crash); the recovery key still opens the vault and sets a new password | yes |
+| Old password lock in `keyring.json` altered (vaults from before 0.8.0) | Refused (no crash); the recovery key still opens the vault | yes |
 | Backups pile up | Only the newest 30 are kept | yes |
 | Backup altered | Refused, nothing restored | yes (run.py) |
 | Two devices change at once | Merged record by record | yes (run.py) |
 | Offline | Change refused with a clear message, nothing half-saved | yes (run.py) |
-| Lost both password and recovery key | Data cannot be decrypted by anyone. By design. | n/a |
+| Microsoft account lost | The data cannot be opened without the recovery key. Keep it somewhere safe. | n/a |
 
 ## Not yet tried for real (do these once)
 
@@ -70,7 +72,7 @@ family year (2,000 to 4,000 transactions) is well under 1 MB, so this is not a c
 
 ## Known limits and risks (accepted, or to decide later)
 
-* **Quick open is on** (see Verdict). Highest priority.
+* **Anyone in your Microsoft account can open MyFin** (see Verdict). Keep two-step verification on.
 * **Family companion needs `Files.Read.All` on your account**, asked for only when you tap Connect folder. On personal
   Microsoft accounts this is the narrowest permission that can read a folder someone else shared with you, but it is
   broader than MyFin needs: it could read *anything* shared with you. MyFin uses it only for read requests to that
@@ -89,8 +91,8 @@ family year (2,000 to 4,000 transactions) is well under 1 MB, so this is not a c
 
 ## Before calling it done
 
-- [ ] Turn off Quick open, set a PIN, turn on Face ID on the iPhone
-- [ ] Check the recovery key (Security › Check recovery key)
+- [ ] Turn on two-step verification for the Microsoft account
+- [ ] Keep the recovery key safe (only needed if the Microsoft account is lost)
 - [ ] Try the four connections above once
 - [ ] Copy a backup into the OneDrive Personal Vault
 - [ ] Look at More › Security & cost check: it should say "All good"

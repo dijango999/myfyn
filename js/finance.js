@@ -51,7 +51,7 @@ export function install(ctx) {
   function txLine(D, t) {
     const a = D.acc[t.account], b = D.acc[t.toAccount], cn = catName(D);
     const title = t.merchant || (['expense', 'income', 'refund'].includes(t.type) ? cn(t.category) : t.type === 'adjustment' ? 'Balance adjustment' : `${a?.name || '?'} → ${b?.name || '?'}`);
-    const sub = [L.TX_TYPES[t.type]?.label, ['expense', 'income', 'refund'].includes(t.type) && t.merchant ? cn(t.category) : '', a && !['transfer', 'card-payment', 'loan-payment', 'lend', 'borrow', 'company'].includes(t.type) ? a.name : ''].filter(Boolean).join(' · ');
+    const sub = [L.TX_TYPES[t.type]?.label, ['expense', 'income', 'refund'].includes(t.type) && t.merchant ? cn(t.category) : '', a && !['transfer', 'card-payment', 'loan-payment', 'lend', 'borrow', 'company'].includes(t.type) ? a.name : '', t.source === 'gmail' ? (t.unconfirmed ? 'from Gmail, not confirmed' : 'from Gmail, confirmed') : ''].filter(Boolean).join(' · ');
     const sign = ['income', 'refund'].includes(t.type) ? 1 : t.type === 'expense' ? -1 : t.type === 'adjustment' ? Math.sign(t.amount) : 0;
     return `<button class="row" data-tx="${esc(t.id)}" data-doc="${esc(t._doc)}"><span class="ic ${sign > 0 ? 'ok' : ''}" style="font-size:17px">${TYPE_ICON[t.type] || '•'}</span><span><b>${esc(title)}</b><span class="s">${esc(sub)}</span></span><span class="end ${sign > 0 ? 'ok' : ''}" style="color:${sign > 0 ? '' : 'var(--ink)'}">${money(sign < 0 ? -Math.abs(t.amount) : t.amount, t.currency, { sign: sign > 0 })}</span></button>`;
   }
@@ -139,7 +139,7 @@ export function install(ctx) {
     </div>
     ${(() => {
       const fresh = Object.values(V.records('inbox')).filter((x) => x.status === 'new').length, cid = st.gmailClientId;
-      if (cid && !G.connected()) return `<div class="card gmail-nudge"><span class="small">${fresh ? `${fresh} suggestion${fresh > 1 ? 's' : ''} from Gmail waiting. ` : ''}Gmail sign-in has expired, so new bills aren't being checked.</span><span class="btn-row"><button class="btn sm primary" id="gmRe">Reconnect Gmail</button>${fresh ? '<button class="btn sm" data-go="inbox">Open inbox</button>' : ''}</span></div>`;
+      if (cid && !G.connected()) return `<div class="card gmail-nudge"><span class="small">${fresh ? `${fresh} suggestion${fresh > 1 ? 's' : ''} from Gmail waiting. ` : ''}Gmail isn't connected, so new bills and spending aren't being picked up.</span><span class="btn-row"><button class="btn sm primary" id="gmRe">Reconnect Gmail</button>${fresh ? '<button class="btn sm" data-go="inbox">Open inbox</button>' : ''}</span></div>`;
       return fresh ? `<button class="card gmail-nudge" data-go="inbox"><span class="small"><b>${fresh} new from Gmail</b> · bills and receipts to review</span></button>` : '';
     })()}
     ${dueBlock?.(D, up) || ''}${shortcuts}${setup}
@@ -147,7 +147,7 @@ export function install(ctx) {
     </div><div class="home-side">${lifeBlock?.(D) || ''}${budHtml}</div></div>`;
   };
   B.home = (root) => {
-    root.querySelector('#gmRe')?.addEventListener('click', () => { try { G.connect(V.settings().gmailClientId, 'home'); } catch (e) { toast(e.message); } });
+    root.querySelector('#gmRe')?.addEventListener('click', async () => { try { await G.loadFromDrive(); await G.connect(V.settings().gmailClientId, 'home'); } catch (e) { toast(e.message); } });
     root.querySelector('#hideSetup')?.addEventListener('click', async () => { await V.setSetting('homeSetupHidden', true); show('home', {}, { push: false }); });
     root.querySelector('#editSc')?.addEventListener('click', () => {
       const cur = Array.isArray(V.settings().shortcuts) ? V.settings().shortcuts : SEC.DEFAULT_SHORTCUTS;
@@ -502,6 +502,7 @@ export function install(ctx) {
         if ($('#prin')) { const pr = M.toMinor($('#prin').value || '0', cur), it = M.toMinor($('#int').value || '0', cur); if (Number.isNaN(pr) || Number.isNaN(it)) return err('Check principal and interest.'); t.principal = pr; t.interest = it; }
         t.country = $('#country')?.value || a?.country;
         for (const [k, s] of [['merchant', '#merch'], ['project', '#proj'], ['member', '#member'], ['reference', '#ref'], ['notes', '#notes'], ['link', '#link']]) { const v = $(s)?.value.trim(); if (v) t[k] = v; }
+        if (p.id) { const old = V.records(p.doc)[p.id] || {}; for (const k of ['source', 'unconfirmed', 'gmail', 'confirmed', 'fp', 'bankText', 'given']) if (old[k] != null && t[k] == null) t[k] = old[k]; }
         const bad = L.validate(t, acc); if (bad) return err(bad);
         $('#save').disabled = true;
         await saveTx(t, p.id ? { id: p.id, doc: p.doc } : null);

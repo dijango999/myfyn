@@ -175,7 +175,7 @@ const BILLER = [
 export function readMail({ from = '', subject = '', snippet = '', body = '', date = '' }, opts = {}) {
   const text = `${subject}. ${snippet}`, low = text.toLowerCase();
   const money = findMoney(text) || findMoney(body), due = findDue(text, opts) || findDue(body, opts);
-  const isReceipt = /receipt|payment (?:received|successful|confirmation)|thank you for your payment|paid|invoice paid|order confirm|you(?:'ve| have) paid|debited|charged/.test(low);
+  const isReceipt = /receipt|payment (?:received|successful|confirmation)|thank you for your payment|paid|invoice paid|order confirm|you(?:'ve| have) paid|debited|charged|spent|was used|purchase|transaction (?:alert|of)/.test(low);
   const isBill = /\bbill\b|invoice|statement is ready|amount due|payment due|due date|outstanding|pay now|reminder/.test(low);
   const isRenew = /renew|expir|will be charged|auto-?renew|subscription|membership/.test(low);
   if (!money && !due && !isBill && !isReceipt && !isRenew) return null;
@@ -183,5 +183,9 @@ export function readMail({ from = '', subject = '', snippet = '', body = '', dat
   const kind = isReceipt && !/amount due|payment due|pay now/.test(low) ? 'receipt' : isRenew && !isBill ? 'renewal' : 'bill';
   const who = BILLER.find(([re]) => re.test(`${from} ${subject}`));
   const sender = (from.match(/^"?([^"<]+?)"?\s*</) || [])[1] || (from.match(/@([\w.-]+)/) || [])[1] || from;
+  // Card and bank alerts ("…used for AED 45.00 at CARREFOUR on …"): the shop is after "at", not the bank's name.
+  const bank = /bank|enbd|emirates nbd|\bfab\b|adcb|mashreq|rakbank|\bcbd\b|dib\b|adib|hsbc|citi|hdfc|icici|\bsbi\b|axis|kotak|federal bank|south indian bank|amex|american express/i.test(from);
+  const at = bank ? (`${subject}. ${snippet} ${body.slice(0, 2000)}`.match(/\b(?:at|to|towards|merchant[:\s]+)\s+([A-Za-z0-9][\w&'*.\- ]{2,40}?)(?=\s+(?:on|dated|via|using|for|with|ref)\b|[.,;]|\s*$)/i) || [])[1] : '';
+  if (at && !who) return { kind, merchant: at.trim(), cat: 'other', amount: money?.amount ?? null, cur: money?.cur ?? null, due: due || null, date: parseDate(date) || (date ? String(date).slice(0, 10) : ''), subject: subject.slice(0, 120), alert: true };
   return { kind, merchant: who ? who[1] : sender.trim().slice(0, 40), cat: who ? who[2] : 'other', amount: money?.amount ?? null, cur: money?.cur ?? null, due: due || null, date: parseDate(date) || (date ? String(date).slice(0, 10) : ''), subject: subject.slice(0, 120) };
 }

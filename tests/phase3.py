@@ -102,7 +102,7 @@ def main():
             nav(A, 'services'); ok('services register is honest', 'My Gold' in A.inner_text('main') and 'not possible' not in A.inner_text('main'))
 
             # ---------- second device reads the same life data
-            ctx2, B2 = new_page(b, 'B', errors); B2.wait_for_selector('#pw', timeout=15000); B2.fill('#pw', PW); B2.click('#go'); B2.wait_for_selector('.hero', timeout=20000)
+            ctx2, B2 = new_page(b, 'B', errors); B2.wait_for_selector('.hero', timeout=20000)
             nav(B2, 'bills'); B2.wait_for_timeout(600)
             ok('second device decrypts bills and Zakat', 'Marina electricity' in B2.inner_text('main'))
             real = [x for x in errors if 'Failed to load resource' not in x]

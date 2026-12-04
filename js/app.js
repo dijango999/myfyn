@@ -252,6 +252,8 @@ const SCREENS = {
     <div class="btn-row"><button class="btn primary wide" id="create">Create my encrypted vault</button><button class="btn wide" id="back">Show the key again</button></div>`,
 
   unlock: async () => `
+    <div class="opening center" style="min-height:40vh"><span class="spin"></span><p class="small">Opening MyFin…</p></div>
+    <div class="keyform">
     <div class="center" style="min-height:40vh">
       <span class="icon-btn" style="width:64px;height:64px;border-radius:20px">${ICON.key}</span>
       <h1 style="margin:0">Set up this device</h1>
@@ -261,7 +263,7 @@ const SCREENS = {
     <input type="text" name="username" value="MyFin vault" autocomplete="username" tabindex="-1" aria-hidden="true" style="position:absolute;opacity:0;height:0;width:0;pointer-events:none">
     <div class="field"><label for="pw">Recovery key</label><input id="pw" type="password" autocomplete="current-password" autocapitalize="characters" spellcheck="false" placeholder="XXXX-XXXX-…"><span class="hint">${esc(recoveryHint())} Your old master password works here too.</span></div>
     <p class="err" id="err"></p>
-    <div class="btn-row"><button class="btn primary wide" id="go">Open MyFin</button></div>`,
+    <div class="btn-row"><button class="btn primary wide" id="go">Open MyFin</button></div></div>`,
 
   recover: () => `
     <h1>Unlock with your recovery key</h1>
@@ -280,14 +282,14 @@ const SCREENS = {
     const logs = V.securityLog().slice(0, 12);
     return `
     <h1>Security</h1>
-    <p class="lead">MyFin opens straight away on this device. Your data stays encrypted in OneDrive; a new device needs your recovery key once.</p>
+    <p class="lead">MyFin opens with your Microsoft sign-in alone, on any device. Your files in OneDrive stay encrypted, but anyone who can sign in to your Microsoft account can open MyFin: keep that account's password strong and two-step verification on.</p>
     <div class="card list">
       <button class="row" data-act="rk-check"><span class="ic ${h.recoveryConfirmed ? 'ok' : 'warn'}">${ICON.check}</span><span><b>Check recovery key</b><span class="s">${h.recoveryConfirmed ? `Last confirmed ${when(h.recoveryConfirmed)}` : 'Not confirmed'}</span></span><span class="end">${ICON.chev}</span></button>
       <button class="row" data-act="rk-hint"><span class="ic">${ICON.history}</span><span><b>Recovery key reminder</b><span class="s">${esc(recoveryHint())}</span></span><span class="end">${ICON.chev}</span></button>
       <button class="row" data-act="rk-new"><span class="ic">${ICON.key}</span><span><b>Make a new recovery key</b><span class="s">The old key stops working</span></span><span class="end">${ICON.chev}</span></button>
     </div>
     <h2>This device</h2>
-    <div class="card list"><button class="row" data-act="forget"><span class="ic bad">${ICON.out}</span><span><b>Forget this device</b><span class="s">MyFin will ask for the recovery key here next time</span></span><span class="end">${ICON.chev}</span></button></div>
+    <div class="card list"><button class="row" data-act="forget"><span class="ic bad">${ICON.out}</span><span><b>Forget this device</b><span class="s">Clears what this device remembers; it opens again after the Microsoft sign-in</span></span><span class="end">${ICON.chev}</span></button></div>
     <h2>Backups</h2>
     <p class="small">Encrypted copies in OneDrive › Apps › MyFyn › backups, made daily. ${CONFIG.keepBackups} are kept. Once a month, copy the newest one into your OneDrive Personal Vault.</p>
     <div class="card list">
@@ -379,12 +381,19 @@ const BIND = {
     };
     $('#go').addEventListener('click', go);
     $('#pw').addEventListener('keydown', (e) => { if (e.key === 'Enter') go(); });
+    if (UI.noQuick) document.body.classList.add('needs-key'); else document.body.classList.remove('needs-key');
     const manual = UI.noQuick; // stays set until the next successful open (afterUnlock clears it)
-    Dev.openHas().then(async (h) => {
-      if (!h || manual) return;
-      try { await V.unlockWithDeviceKey(await Dev.openKey()); UI.quick = true; await afterUnlock(); }
-      catch { await Dev.openClear(); const e = $('#err'); if (e) e.textContent = 'This device needs setting up again. Enter your recovery key.'; }
-    });
+    if (!manual) (async () => {
+      // 1) this device remembers the key  2) the vault opens with the Microsoft sign-in alone
+      if (await Dev.openHas()) {
+        try { await V.unlockWithDeviceKey(await Dev.openKey()); UI.quick = true; await afterUnlock(); return; } catch { await Dev.openClear(); }
+      }
+      try { if (!V.keyring()) await V.loadKeyring(); } catch {}
+      if (V.accountOpenOn()) {
+        try { await V.unlockWithAccount(); await afterUnlock(); return; } catch (e) { const el = $('#err'); if (el) el.textContent = e.message; }
+      }
+      document.body.classList.add('needs-key');
+    })();
   },
   recover() {
     const n1 = $('#np1'), n2 = $('#np2');
@@ -466,12 +475,16 @@ async function quickOpenOn() {
 async function afterUnlock(first = false) {
   UI.noQuick = false;
   if (!UI.quick) quickOpenOn();
+  V.enableAccountOpen().catch(() => {});   // from now on, every device opens with the Microsoft sign-in alone
   UI.settings = V.settings();
   applySettings(); setChrome(true); armIdle();
   await show(GM_BACK || 'home'); GM_BACK = '';
   if (first) toast('Your encrypted vault is ready');
   V.dailyBackup().then((f) => f && show(UI.screen === 'security' ? 'security' : UI.screen)).catch(() => {});
   // Check Gmail for new bills as soon as MyFin opens (only while the Gmail sign-in is still valid).
+  // Back from Google's sign-in with a code: finish it (keeps Gmail signed in), then check Gmail.
+  try { if (await G.finishSignIn()) toast('Gmail connected. It stays signed in.'); } catch (e) { toast(`Gmail: ${e.message}`); }
+  if (!V.settings().gmailClientSecret && V.settings().gmailClientId) G.loadFromDrive().catch(() => {});
   if (G.connected()) G.checkInto(V).then((n) => { if (n) { toast(`${n} new from Gmail`); if (['home', 'inbox'].includes(UI.screen)) show(UI.screen, UI.params || {}, { push: false }); } }).catch(() => {});
 }
 

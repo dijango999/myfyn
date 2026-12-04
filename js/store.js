@@ -99,6 +99,21 @@ export async function unlockWithDeviceKey(raw) {
   await log('unlock-pin', 'Unlocked with PIN');
 }
 
+// Opening with the Microsoft sign-in alone (chosen by the owner, Dec 2026): the vault key is kept in keyring.json in
+// OneDrive › Apps › MyFyn, so anyone signed in to this Microsoft account can open MyFin. Files stay encrypted at rest,
+// but the protection is now the Microsoft account itself (use a strong password and two-step verification there).
+export const accountOpenOn = () => !!S.keyring?.wraps?.account;
+export async function enableAccountOpen() {
+  if (!S.dk || !S.keyring || S.keyring.wraps?.account) return;
+  await saveKeyring({ ...S.keyring, wraps: { ...S.keyring.wraps, account: { key: C.b64(S.dk.raw), since: now() } } });
+  await log('account-open', 'MyFin now opens with your Microsoft sign-in alone');
+}
+export async function unlockWithAccount() {
+  const k = S.keyring || await loadKeyring();
+  if (!k?.wraps?.account) throw new Error('This vault still needs the recovery key once.');
+  await useDataKey(C.unb64(k.wraps.account.key));
+}
+
 /** Clears every key and every decrypted value from memory. */
 export function lock() {
   if (S.dk) C.zero(S.dk.raw);

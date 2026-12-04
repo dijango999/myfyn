@@ -269,3 +269,4 @@ button.row:hover { background: var(--surface-2); }
 .add-own { margin-top: 8px; }
 #bellBtn { position: relative; } #bellBtn .badge { position: absolute; top: 4px; right: 4px; min-width: 17px; height: 17px; padding: 0 4px; border-radius: 9px; background: var(--red, #ff5b5b); color: #fff; font-size: 10.5px; font-weight: 700; display: grid; place-items: center; line-height: 1; }
 #bellBtn .badge[hidden] { display: none; } .nt-h { margin: 16px 2px 8px; font-size: 13px; text-transform: uppercase; letter-spacing: .05em; color: var(--soft); }
+.keyform { display: none; } body.needs-key .keyform { display: block; } body.needs-key .opening { display: none; } .opening { gap: 10px; }

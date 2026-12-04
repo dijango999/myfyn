@@ -56,6 +56,20 @@ Instead of pasting the client ID, you can keep it in a file in OneDrive › Apps
 client (for example `MyFin Google Client ID.rtf`). MyFin reads it from there whenever you open Financial inbox.
 While the Gmail sign-in is valid (about an hour), MyFin checks Gmail when it opens and when you tap refresh.
 
+### Keep Gmail signed in, and record spending from Gmail
+
+1. In Google Cloud › Google Auth Platform › **Clients** › your MyFin client, copy the **client secret** (starts with
+   `GOCSPX-`) and paste it on its own line in the same `MyFin Google Client ID` file in OneDrive › Apps › MyFyn.
+   It stays in your OneDrive only; it is never in the app's code on GitHub.
+2. Google Auth Platform › **Audience** › **Publish app** (In production). In Testing, Google ends the sign-in after
+   7 days. Google shows "unverified app" when you sign in; that is expected for your own app.
+3. MyFin › Financial inbox › **Connect Gmail** once. From then on Gmail stays connected on all your devices and is
+   checked when MyFin opens and when you tap refresh.
+
+Receipts and card/bank alerts become expenses straight away, marked "from Gmail, not confirmed", on your card (or
+bank) account in that currency. When you import a bank or card statement, a row with the same amount within 3 days
+confirms the Gmail expense instead of adding it twice. Turn this off in Financial inbox if you prefer suggestions.
+
 ## Optional: Ask Gemini and Scan a bill
 
 1. Open https://aistudio.google.com/apikey and create an API key (free tier is enough for personal use).

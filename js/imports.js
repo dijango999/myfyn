@@ -21,6 +21,34 @@ export function install(ctx, fin, life) {
   const catByName = (D, kind) => Object.entries(D.cats).filter(([, c]) => c.kind === kind && !c.hidden);
   const idOfName = (D, kind, name) => catByName(D, kind).find(([, c]) => c.name === name)?.[0] || '';
 
+  // ---- Gmail receipts and card alerts become expenses straight away, marked "from Gmail, not yet confirmed".
+  // A bank or card statement imported later confirms them (same amount within 3 days) instead of adding them twice.
+  const GMAIL_CAT = { electricity: 'Utilities', water: 'Utilities', telecom: 'Internet & mobile', broadband: 'Internet & mobile', subscription: 'Subscriptions', insurance: 'Insurance', education: 'Education' };
+  const gmailAccount = (D, cur) => {
+    const pick = V.settings().gmailAccounts?.[cur]; if (pick && D.acc[pick] && !D.acc[pick].archived) return pick;
+    const ok = Object.entries(D.acc).filter(([, a]) => !a.archived && a.currency === cur);
+    return (ok.find(([, a]) => a.type === 'card') || ok.find(([, a]) => a.type === 'bank') || ok.find(([, a]) => ['cash', 'wallet'].includes(a.type)) || [])[0] || null;
+  };
+  const sameSpend = (D, cur, minor, date) => D.tx.find((t) => t.type !== 'income' && t.currency === cur && Math.abs(t.amount - minor) <= 1 && Math.abs(L.daysBetween(t.date, date)) <= 3);
+  G.setRecorder(async () => {
+    if (V.settings().gmailAutoRecord === false) return 0;
+    await fin.ready(); const D = fin.load(), hist = history(D), inbox = V.records('inbox'); let n = 0;
+    const done = {};
+    for (const [id, x] of Object.entries(inbox)) {
+      if (x.status !== 'new' || x.kind !== 'receipt' || x.amount == null || !x.cur) continue;
+      const date = x.date || M.todayISO(), minor = Math.round(x.amount * 10 ** M.dp(x.cur));
+      const dup = sameSpend(D, x.cur, minor, date);
+      if (dup) { done[id] = { ...x, status: 'done', tx: dup.id, matched: true }; continue; }
+      const acct = gmailAccount(D, x.cur); if (!acct) continue;           // no account in that currency: leave it as a suggestion
+      const cat = hist.get(P.norm(x.merchant || '')) || idOfName(D, 'expense', GMAIL_CAT[x.cat] || '') || idOfName(D, 'expense', 'Miscellaneous');
+      const t = { type: 'expense', date, account: acct, amount: minor, currency: x.cur, category: cat, merchant: x.merchant || 'Gmail', notes: (x.subject || '').slice(0, 80), country: D.acc[acct].country, source: 'gmail', unconfirmed: true, gmail: id };
+      const tid = await fin.saveTx(t); D.tx.push({ ...t, id: tid });
+      done[id] = { ...x, status: 'done', tx: tid, auto: true }; n++;
+    }
+    if (Object.keys(done).length) await V.mutate('inbox', (r) => { Object.assign(r, done); });
+    return n;
+  });
+
   // ------------------------------------------------------------------ statement import
   const history = (D) => { const m = new Map(); for (const t of D.tx) if (t.merchant && t.category && t.source !== 'import-x') { const k = P.norm(t.merchant); if (k && !m.has(k)) m.set(k, t.category); } return m; };
   function build(D) {
@@ -34,11 +62,20 @@ export function install(ctx, fin, life) {
       return { date: t.date, amount: a, desc: t.merchant || '', fp: t.fp };
     });
     const list = P.markDuplicates(entries, exist), hist = history(D);
+    // Expenses recorded from Gmail and not yet confirmed: a statement row with the same amount within 3 days confirms one.
+    const gm = D.tx.filter((t) => t.source === 'gmail' && t.unconfirmed && t.currency === cur && t.type === 'expense'), claimed = new Set();
+    for (const e of list) {
+      if (e.dup || e.amount >= 0) continue;
+      const minor = Math.round(Math.abs(e.amount) * 10 ** M.dp(cur));
+      const g = gm.find((t) => !claimed.has(t.id) && Math.abs(t.amount - minor) <= 1 && Math.abs(L.daysBetween(t.date, e.date)) <= 3);
+      if (g) { claimed.add(g.id); e.confirm = { id: g.id, doc: g._doc || `tx-${g.date.slice(0, 4)}`, merchant: g.merchant }; }
+    }
     const rows = list.map((e, i) => {
       const out = e.amount < 0, kind = out ? 'expense' : 'income';
       const learned = hist.get(P.norm(e.desc)), fam = P.guessFamily(e.desc);
       const cat = (learned && D.cats[learned]?.kind === kind && learned) || idOfName(D, kind, FAMILY[fam] || '') || '';
       const cardCredit = card && !out;
+      if (e.confirm) return { ...e, i, kind, cat: cat || 'gmail', on: true, note: `Matches ${e.confirm.merchant || 'an expense'} from Gmail: it will be confirmed, not added again` };
       return { ...e, i, kind, cat, on: !e.dup && !cardCredit, note: e.dup === 'imported' ? 'Already imported' : e.dup === 'maybe' ? 'Looks like one you already recorded' : cardCredit ? 'Card payment or refund? Record payments from the paying account' : '' };
     });
     const dates = entries.map((e) => e.date).sort();
@@ -100,16 +137,21 @@ export function install(ctx, fin, life) {
       const D = fin.load(), acc = D.acc[U.acct], cur = acc.currency, card = L.isLiability(acc), err = root.querySelector('#ierr2');
       const take = built.rows.filter((r) => r.on); err.textContent = '';
       if (!take.length) { err.textContent = 'Nothing is ticked.'; return; }
-      const miss = take.filter((r) => !r.cat); if (miss.length) { err.textContent = `${miss.length} ticked row${miss.length > 1 ? 's need' : ' needs'} a category.`; return; }
+      const miss = take.filter((r) => !r.cat && !r.confirm); if (miss.length) { err.textContent = `${miss.length} ticked row${miss.length > 1 ? 's need' : ' needs'} a category.`; return; }
       ev.target.disabled = true;
       try {
+        let confirmed = 0;
         for (const r of take) {
+          if (r.confirm) {   // the statement confirms an expense recorded from Gmail: same record, now on this account with the bank's date
+            await V.mutate(r.confirm.doc, (rec) => { const t = rec[r.confirm.id]; if (t) { rec[r.confirm.id] = { ...t, unconfirmed: false, confirmed: 'statement', account: U.acct, date: r.date.slice(0, 4) === t.date.slice(0, 4) ? r.date : t.date, fp: r.fp, bankText: r.desc.slice(0, 80) }; } });
+            confirmed++; continue;
+          }
           const type = r.amount < 0 ? 'expense' : card ? 'refund' : 'income';
           await fin.saveTx({ type, date: r.date, account: U.acct, amount: Math.round(Math.abs(r.amount) * 10 ** M.dp(cur)), currency: cur, category: r.cat, merchant: r.desc.slice(0, 80), notes: '', source: 'import', fp: r.fp, country: acc.country }, null);
         }
-        V.log('import', `Imported ${take.length} rows into ${acc.name}`);
+        V.log('import', `Imported ${take.length - confirmed} rows into ${acc.name}${confirmed ? `, confirmed ${confirmed} from Gmail` : ''}`);
         const close = parseFloat((root.querySelector('#iclose').value || '').replace(/,/g, ''));
-        U.res = { n: take.length, acct: U.acct, close: Number.isFinite(close) ? close : null, date: built.closingDate || built.to };
+        U.res = { n: take.length - confirmed, confirmed, acct: U.acct, close: Number.isFinite(close) ? close : null, date: built.closingDate || built.to };
         U.text = ''; U.map = null; U.header = null; U.built = null; show('imported');
       } catch (e) { err.textContent = e.message || 'Could not import.'; ev.target.disabled = false; }
     });
@@ -128,7 +170,7 @@ export function install(ctx, fin, life) {
         : `<div class="card pad"><p><b>Does not match.</b> The statement says ${esc(fmtN(r.close, cur))}, MyFin says ${esc(fmtN(mine, cur))}. The difference is ${esc(fmtN(diff, cur))}.</p><p class="small">Usually a missed row, a duplicate, or a transaction not on this statement. Check the list first; record an adjustment only when you are sure.</p>
           <div class="btn-row"><button class="btn wide" id="radj" data-diff="${diff}">Record a ${esc(fmtN(diff, cur))} adjustment</button></div></div>`;
     }
-    return `${crumb('More')}<h1>Imported</h1><div class="card pad"><p><b>${r.n} transaction${r.n === 1 ? '' : 's'}</b> added to ${esc(acc.name)}. Nothing was imported twice.</p></div>${rec}
+    return `${crumb('More')}<h1>Imported</h1><div class="card pad"><p><b>${r.n} transaction${r.n === 1 ? '' : 's'}</b> added to ${esc(acc.name)}${r.confirmed ? `, and <b>${r.confirmed}</b> expense${r.confirmed === 1 ? '' : 's'} from Gmail confirmed` : ''}. Nothing was imported twice.</p></div>${rec}
       <div class="btn-row"><button class="btn wide" data-go="activity">See activity</button><button class="btn wide" data-go="import">Import another</button></div>`;
   };
   B.imported = (root) => {
@@ -149,12 +191,14 @@ export function install(ctx, fin, life) {
     await fin.ready();
     const items = inboxItems(), fresh = items.filter((x) => x.status === 'new'), done = items.filter((x) => x.status !== 'new').slice(0, 15);
     let cid = V.settings().gmailClientId || '', from = V.settings().gmailClientFile || '';
-    try { const f = await G.clientIdFromDrive(); if (f && (f.id !== cid || f.file !== from)) { await V.setSetting('gmailClientId', f.id); await V.setSetting('gmailClientFile', f.file); cid = f.id; from = f.file; } } catch {}
+    try { const f = await G.loadFromDrive(); if (f) { cid = f.id; from = f.file; } } catch {}
     const on = G.connected();
     const line = (x) => `<div class="row" style="align-items:flex-start"><span class="ic ${x.kind === 'bill' ? 'warn' : x.kind === 'receipt' ? 'ok' : ''}">${x.kind === 'receipt' ? ICON.check : ICON.history}</span><span style="flex:1;min-width:0"><b>${esc(x.merchant)}</b><span class="s">${x.kind === 'bill' ? 'Bill' : x.kind === 'receipt' ? 'Payment receipt' : 'Renewal'}${x.amount != null ? ` · ${esc(M.fmt(Math.round(x.amount * 10 ** M.dp(x.cur || 'AED')), x.cur || 'AED'))}` : ''}${x.due ? ` · due ${esc(when(x.due))}` : ''}${x.date ? ` · email ${esc(x.date)}` : ''}</span><span class="s">${esc(x.subject || '')}</span>
-      ${x.status === 'new' ? `<span class="btn-row" style="margin-top:8px">${x.kind === 'receipt' ? `<button class="btn" data-exp="${esc(x.id)}">Record expense</button>` : `<button class="btn" data-bill="${esc(x.id)}">Add as bill</button>`}<button class="btn" data-skip="${esc(x.id)}">Dismiss</button></span>` : `<span class="s">${x.status === 'done' ? 'Added' : 'Dismissed'}</span>`}</span></div>`;
+      ${x.status === 'new' ? `<span class="btn-row" style="margin-top:8px">${x.kind === 'receipt' ? `<button class="btn" data-exp="${esc(x.id)}">Record expense</button>` : `<button class="btn" data-bill="${esc(x.id)}">Add as bill</button>`}<button class="btn" data-skip="${esc(x.id)}">Dismiss</button></span>` : `<span class="s">${x.status === 'done' ? (x.matched ? 'Already in your records' : x.auto ? 'Added as an expense automatically' : 'Added') : 'Dismissed'}</span>`}</span></div>`;
     return `${crumb('More')}<h1>Financial inbox</h1><p class="lead">Bills and receipts found in your Gmail appear here as suggestions. Nothing is added until you tap it. MyFin reads the sender, subject and preview (and the email text if the preview has no amount), and keeps just the amount, due date and sender.</p>
       <div class="card pad">${from ? `<p class="small" id="gfrom">Google client ID read from <b>${esc(from)}</b> in your OneDrive. <button class="link" id="gchange">Change</button></p>` : ''}<div class="field" ${from ? 'hidden' : ''}><label for="gcid">Google client ID</label><input id="gcid" value="${esc(cid)}" placeholder="…apps.googleusercontent.com" autocomplete="off" spellcheck="false"><span class="hint">Create it once (free) in Google Cloud: OAuth client, type Web, with the redirect address <code>${esc(G.redirectUri())}</code>. Steps are in SETUP.md. Or save it in a file named "MyFin Google Client ID" in OneDrive › Apps › MyFyn and MyFin reads it from there.</span></div>
+        <label class="check"><input type="checkbox" id="gauto" ${V.settings().gmailAutoRecord === false ? '' : 'checked'}> <span>Add receipts and card alerts as expenses automatically (marked "from Gmail" until a bank statement confirms them)</span></label>
+        ${V.settings().gmailClientSecret ? (G.longLived() ? '<p class="small">Gmail stays signed in on all your devices.</p>' : '<p class="small">Your client secret is saved: Connect Gmail once and it stays signed in.</p>') : '<p class="small">To stay signed in, add your Google <b>client secret</b> (it starts with GOCSPX-) to your "MyFin Google Client ID" file in OneDrive, then tap Connect again. Without it, Gmail signs out after about an hour.</p>'}
         <div class="btn-row">${on ? '<button class="btn primary wide" id="gscan">Check Gmail now</button><button class="btn wide" id="goff">Disconnect</button>' : '<button class="btn primary wide" id="gcon">Connect Gmail (read-only)</button>'}</div><p class="err" id="gerr"></p></div>
       <h2>New</h2><div class="card list">${fresh.length ? fresh.map(line).join('') : '<p class="empty">Nothing waiting. Connect Gmail and check, or import a statement.</p>'}</div>
       ${done.length ? `<h2>Recent</h2><div class="card list">${done.map(line).join('')}</div>` : ''}`;
@@ -164,8 +208,9 @@ export function install(ctx, fin, life) {
     const err = root.querySelector('#gerr'), cidIn = root.querySelector('#gcid');
     root.querySelector('#gchange')?.addEventListener('click', () => { root.querySelector('#gcid').closest('.field').hidden = false; root.querySelector('#gfrom').hidden = true; });
     root.querySelector('#gcon')?.addEventListener('click', async () => {
-      try { const id = cidIn.value.trim(); await V.setSetting('gmailClientId', id); G.connect(id, 'inbox'); } catch (e) { err.textContent = e.message; }
+      try { const id = cidIn.value.trim(); await V.setSetting('gmailClientId', id); await G.connect(id, 'inbox'); } catch (e) { err.textContent = e.message; }
     });
+    root.querySelector('#gauto')?.addEventListener('change', async (e) => { await V.setSetting('gmailAutoRecord', e.target.checked); toast(e.target.checked ? 'Receipts will be added as expenses' : 'Receipts stay as suggestions'); });
     root.querySelector('#goff')?.addEventListener('click', () => { G.disconnect(); show('inbox', {}, { push: false }); });
     root.querySelector('#gscan')?.addEventListener('click', async (ev) => {
       ev.target.disabled = true; err.textContent = 'Checking…';

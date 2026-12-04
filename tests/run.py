@@ -132,7 +132,7 @@ def main():
             everything = ' '.join(f['body'] for f in FILES.values())
             ok('no plain settings, password or recovery key in any file', not any(s in everything for s in ['AED', 'international', PW, RK, RK.replace('-', '')]))
             kr = json.loads(FILES['keyring.json']['body'])
-            ok('keyring uses Argon2id 64 MB and holds only wrapped keys', kr['kdf']['alg'] == 'argon2id13' and kr['kdf']['memMiB'] == 64 and set(kr['wraps']) == {'password', 'recovery', 'passkeys'})
+            ok('keyring uses Argon2id 64 MB; the vault key is also kept for the Microsoft sign-in (owner\'s choice)', kr['kdf']['alg'] == 'argon2id13' and kr['kdf']['memMiB'] == 64 and set(kr['wraps']) == {'password', 'recovery', 'passkeys', 'account'}, list(kr['wraps']))
             ok('document file names are random', all(re.fullmatch(r'db/(manifest|[0-9a-f]{24})\.bin', n) for n in names if n.startswith('db/')))
             store = A.evaluate('() => ({ ls: Object.keys(localStorage), ss: Object.keys(sessionStorage) })')
             ok('browser storage holds no token, key or data', set(store['ls']) <= {'myfyn.clientId', 'myfyn.seen', 'myfyn.pin', 'myfyn.pinAsked', 'myfyn.rt', 'myfyn.quickOff', 'myfyn.gold', 'myfyn.back'} and set(store['ss']) <= {'myfyn.intro'}, store)
@@ -154,8 +154,7 @@ def main():
 
             # ---------- device B: same OneDrive, concurrent edits
             ctxB, B = new_page(b, 'B', errors)
-            B.wait_for_selector('#pw', timeout=8000)
-            B.fill('#pw', PW); B.click('#go'); B.wait_for_selector('.hero', timeout=10000)
+            B.wait_for_selector('.hero', timeout=15000)
             nav(B, 'settings'); B.wait_for_selector('#secondaryCurrency')
             B.select_option('#secondaryCurrency', 'USD'); B.wait_for_timeout(1200)
             # A is now one version behind; it changes a different setting
@@ -196,29 +195,32 @@ def main():
             ok('offline change is flagged as not saved', 'offline' in A.get_attribute('#status', 'class') or 'offline' in toast(A).lower(), A.inner_text('#status') + ' / ' + toast(A))
             ctxA.set_offline(False)
 
-            # ---------- a new device: set up once with the recovery key, then it opens straight away
+            # ---------- a new device opens with the Microsoft sign-in alone (no password, PIN or recovery key)
+            kr = json.loads(FILES['keyring.json']['body'])
+            ok('the vault key is kept for opening with the Microsoft sign-in', 'account' in kr['wraps'], list(kr['wraps']))
             C, Cp = new_page(b, 'C', errors)
-            Cp.wait_for_selector('#pw', timeout=8000)
-            ok('a new device asks for the recovery key, not a password or PIN', 'Set up this device' in Cp.inner_text('main') and 'Recovery key' in Cp.inner_text('main') and not Cp.query_selector('#pinlock'))
-            Cp.fill('#pw', 'AAAA-BBBB-CCCC-DDDD-EEEE-FFFF-GGGG-HHHH-JJJJ-KKKK-LLLL-MMMM'); Cp.click('#go'); Cp.wait_for_timeout(1500)
-            ok('a wrong recovery key is refused', 'does not match' in Cp.inner_text('#err') and not Cp.is_visible('.hero'), Cp.inner_text('#err'))
-            Cp.fill('#pw', RK.lower().replace('-', ' ')); Cp.click('#go'); Cp.wait_for_selector('.hero', timeout=15000)
-            ok('the recovery key (any spacing or case) sets up the device', Cp.is_visible('.hero'))
-            Cp.reload(); Cp.wait_for_selector('.hero', timeout=15000)
-            ok('after that it opens straight away', Cp.is_visible('.hero') and not Cp.query_selector('#pw'))
-            ok('no lock button, no PIN prompt', not Cp.is_visible('#lockBtn') and not Cp.query_selector('#pinlock'))
+            Cp.wait_for_selector('.hero', timeout=15000)
+            ok('a new device opens straight away', Cp.is_visible('.hero') and not Cp.is_visible('#pw') and not Cp.query_selector('#pinlock'))
+            ok('no lock button, no PIN prompt', not Cp.is_visible('#lockBtn'))
             nav(Cp, 'security'); Cp.wait_for_selector('[data-act=forget]'); t = Cp.inner_text('main'); top = t.split('Backups')[0]
             ok('Security has no password, PIN or quick-open settings', 'master password' not in top.lower() and 'PIN' not in top and 'Quick open' not in top, top[:400])
-            ok('security activity is logged', 'Restored the backup' in t and 'recovery key' in t.lower())
-            Cp.click('[data-act=forget]'); Cp.wait_for_selector('[data-r="1"]'); Cp.click('[data-r="1"]'); Cp.wait_for_selector('#pw', timeout=10000)
-            Cp.reload(); Cp.wait_for_selector('#pw', timeout=15000)
-            ok('Forget this device: the recovery key is needed again', 'Set up this device' in Cp.inner_text('main'))
+            ok('Security says plainly that the Microsoft account is the protection', 'Microsoft sign-in alone' in top and 'two-step' in top)
+            ok('security activity is logged', 'Restored the backup' in t and 'Microsoft sign-in alone' in t)
+            Cp.click('[data-act=forget]'); Cp.wait_for_selector('[data-r="1"]'); Cp.click('[data-r="1"]'); Cp.wait_for_timeout(800)
+            Cp.reload(); Cp.wait_for_selector('.hero', timeout=15000)
+            ok('after Forget this device it still opens with the Microsoft sign-in', Cp.is_visible('.hero'))
+            # an older vault without that (e.g. before 0.7.1) asks for the recovery key once, then never again
+            kr2 = dict(kr); kr2['wraps'] = {k: v for k, v in kr['wraps'].items() if k != 'account'}; FILES['keyring.json']['body'] = json.dumps(kr2)
+            D2, Dp = new_page(b, 'D', errors); Dp.wait_for_selector('#pw', state='visible', timeout=15000)
+            ok('an older vault asks for the recovery key once', 'Set up this device' in Dp.inner_text('main'))
+            Dp.fill('#pw', RK.lower().replace('-', ' ')); Dp.click('#go'); Dp.wait_for_selector('.hero', timeout=15000); Dp.wait_for_timeout(1500)
+            ok('...after which the vault opens with the Microsoft sign-in everywhere', 'account' in json.loads(FILES['keyring.json']['body'])['wraps'])
 
             # ---------- opening animation, light theme screenshot
             ctxI, I = new_page(b, 'I', errors, intro=True)
             I.wait_for_timeout(900); I.screenshot(path='/tmp/myfyn_intro.png')
-            I.wait_for_selector('#pw', timeout=8000); I.wait_for_timeout(600)
-            ok('opening plays then shows device setup', I.is_visible('#pw') and 'gone' in I.get_attribute('#splash', 'class'))
+            I.wait_for_selector('.hero', timeout=15000); I.wait_for_timeout(600)
+            ok('opening plays then MyFin opens', I.is_visible('.hero') and 'gone' in I.get_attribute('#splash', 'class'))
             b.close()
     finally:
         srv.terminate()

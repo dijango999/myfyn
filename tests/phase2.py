@@ -124,7 +124,7 @@ def main():
             ok('prepayment calculator shows saving', 'saving about' in A.inner_text('#ppres'))
             A.screenshot(path='/tmp/p2_loan.png', full_page=True)
             # second device sees the same
-            c2, Bp = new_page(b, 'B', errors); Bp.wait_for_selector('#pw'); Bp.fill('#pw', PW); Bp.click('#go'); Bp.wait_for_selector('.hero', timeout=15000)
+            c2, Bp = new_page(b, 'B', errors); Bp.wait_for_selector('.hero', timeout=15000)
             Bp.click('.tab[data-go=accounts]'); Bp.wait_for_timeout(800)
             ok('second device decrypts the same accounts', 'AED 25,000.00' in Bp.inner_text('main') and 'Car loan' in Bp.inner_text('main'))
             Bp.click('.tab[data-go=tx]'); Bp.wait_for_selector('#types'); Bp.screenshot(path='/tmp/p2_tx.png')

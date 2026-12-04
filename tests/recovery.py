@@ -15,7 +15,7 @@ def flaky_graph(route):
 
 PW = 'correct horse battery staple'
 def relock(A):
-    A.evaluate("document.querySelector('#lockBtn').click()"); A.wait_for_selector('#pw'); A.fill('#pw', PW); A.click('#go'); A.wait_for_selector('.hero', timeout=20000); A.wait_for_timeout(500)
+    A.evaluate("document.querySelector('#lockBtn').click()"); A.wait_for_selector('#pw'); A.reload(); A.wait_for_selector('.hero', timeout=20000); A.wait_for_timeout(500)
 def V(A, js): return A.evaluate(f"import('/js/store.js').then(V => {js})")
 
 def main():
@@ -79,6 +79,7 @@ def main():
             # ---------- 4. keyring altered: the old password lock fails safely, the recovery key still opens the vault
             kr = json.loads(FILES['keyring.json']['body']);
             kr['wraps']['password']['ct'] = 'A' + kr['wraps']['password']['ct'][1:] if kr['wraps']['password']['ct'][0] != 'A' else 'B' + kr['wraps']['password']['ct'][1:]
+            kr['wraps'].pop('account', None)   # as in a vault from before 0.7.1
             FILES['keyring.json']['body'] = json.dumps(kr)
             A.evaluate("document.querySelector('#lockBtn').click()"); A.wait_for_selector('#pw')
             A.evaluate("import('/js/device.js').then(D => D.openClear())"); A.reload(); A.wait_for_selector('#pw', timeout=20000)

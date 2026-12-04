@@ -64,7 +64,7 @@ def main():
             # ---------- security & cost check
             A.click('main >> text=Security & cost check'); A.wait_for_selector('.hero'); A.wait_for_timeout(300)
             t = A.inner_text('main')
-            ok('the check says MyFin opens straight away and to keep the recovery key safe', 'Opens straight away' in t and 'recovery key' in t, t[:500])
+            ok('the check says MyFin opens with the Microsoft sign-in and to keep two-step verification on', 'Microsoft sign-in alone' in t and 'two-step' in t, t[:500])
             ok('recovery key counts as checked (just created)', 'Recovery key checked' in t)
             ok('backups current', 'Backups are current' in t)
             ok('no Face ID or PIN nagging', 'Face ID / Touch ID not set up' not in t and 'PIN is on' not in t and 'Master password needed' not in t, t[:600])
