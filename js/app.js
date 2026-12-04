@@ -522,16 +522,17 @@ async function start() {
   // the opening animation plays once the app is ready to show something.
   let state = 'none';
   try { state = await A.handleRedirect(); }
-  catch (e) { await intro(); return show('welcome', { error: e.message }); }
-  if (!A.clientId()) { await intro(); return show('needClient'); }
+  catch (e) { await intro({ full: true }); return show('welcome', { error: e.message }); }
+  if (!A.clientId()) { await intro({ full: true }); return show('needClient'); }
   if (!A.isSignedIn()) {
     if (state !== 'silent-failed' && A.hasSignedInBefore()) { try { return await A.signIn({ silent: true }); } catch {} }
-    await intro(); return show('welcome');
+    await intro({ full: true }); return show('welcome');
   }
-  await intro();
+  const loading = V.loadKeyring(); loading.catch(() => {});   // load while the opening plays
+  await intro({ full: true });
   show('connecting');
   try {
-    const k = await V.loadKeyring();
+    const k = await loading;
     if (!k) { draft.pw = draft.rk = null; return show('create1'); }
     show('unlock');
   } catch (e) {

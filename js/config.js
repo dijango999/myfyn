@@ -2,7 +2,7 @@
 // for MyFyn's own Microsoft app registration (see SETUP.md).
 export const CONFIG = {
   appName: 'MyFyn',
-  version: '0.2.8',
+  version: '0.2.9',
   // Application (client) ID of the "MyFyn" app registration. Empty until it is registered;
   // the app then asks for it once on that device.
   clientId: '5247f7c7-b67d-4844-99dd-a3e894ac5566',
