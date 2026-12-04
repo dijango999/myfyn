@@ -1,0 +1,84 @@
+// Microsoft sign-in: OAuth 2.0 authorization code + PKCE, no library.
+// Tokens live in memory only. Nothing about the sign-in is written to browser storage except
+// the one-time PKCE verifier during the redirect (sessionStorage, deleted on return) and a
+// "has signed in before" flag that lets the app try a silent sign-in.
+import { CONFIG } from './config.js';
+
+const SS_KEY = 'myfyn.pkce';
+const LS_SEEN = 'myfyn.seen';
+const LS_CLIENT = 'myfyn.clientId';
+let tokens = null;           // { access, refresh, exp }
+let account = null;          // { name, username }
+let refreshing = null;
+
+const b64url = (buf) => btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+const rand = (n) => b64url(crypto.getRandomValues(new Uint8Array(n)));
+const ls = { get: (k) => { try { return localStorage.getItem(k); } catch { return null; } }, set: (k, v) => { try { localStorage.setItem(k, v); } catch {} }, del: (k) => { try { localStorage.removeItem(k); } catch {} } };
+
+export const redirectUri = () => location.origin + location.pathname.replace(/index\.html$/, '');
+export const clientId = () => CONFIG.clientId || ls.get(LS_CLIENT) || '';
+export function setClientId(id) { ls.set(LS_CLIENT, id.trim()); }
+export const hasSignedInBefore = () => ls.get(LS_SEEN) === '1';
+export const isSignedIn = () => !!tokens;
+export const who = () => account;
+
+export class AuthError extends Error { constructor(m, code) { super(m); this.name = 'AuthError'; this.code = code; } }
+
+/** Leaves the page for Microsoft's sign-in. silent = no screen if the Microsoft session is still alive. */
+export async function signIn({ silent = false } = {}) {
+  if (!clientId()) throw new AuthError('MyFyn is not registered with Microsoft yet.', 'no_client');
+  const verifier = rand(48), state = rand(16);
+  const challenge = b64url(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier)));
+  try { sessionStorage.setItem(SS_KEY, JSON.stringify({ verifier, state, silent })); } catch {}
+  const p = new URLSearchParams({
+    client_id: clientId(), response_type: 'code', redirect_uri: redirectUri(), response_mode: 'query',
+    scope: CONFIG.scopes, state, code_challenge: challenge, code_challenge_method: 'S256',
+  });
+  p.set('prompt', silent ? 'none' : 'select_account');
+  location.assign(`${CONFIG.authority}/authorize?${p}`);
+}
+
+/** Call once on load. Returns 'signed-in' | 'silent-failed' | 'none'. */
+export async function handleRedirect() {
+  const q = new URLSearchParams(location.search);
+  if (!q.has('code') && !q.has('error')) return 'none';
+  let saved = null; try { saved = JSON.parse(sessionStorage.getItem(SS_KEY) || 'null'); sessionStorage.removeItem(SS_KEY); } catch {}
+  history.replaceState(null, '', redirectUri());
+  if (!saved || saved.state !== q.get('state')) throw new AuthError('Sign-in was interrupted. Please try again.', 'state');
+  if (q.has('error')) {
+    if (saved.silent) return 'silent-failed';
+    throw new AuthError(q.get('error_description') || 'Microsoft sign-in was cancelled.', q.get('error'));
+  }
+  await tokenRequest({ grant_type: 'authorization_code', code: q.get('code'), redirect_uri: redirectUri(), code_verifier: saved.verifier });
+  ls.set(LS_SEEN, '1');
+  return 'signed-in';
+}
+
+async function tokenRequest(fields) {
+  const body = new URLSearchParams({ client_id: clientId(), scope: CONFIG.scopes, ...fields });
+  let r; try { r = await fetch(`${CONFIG.authority}/token`, { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body }); }
+  catch { throw new AuthError('No internet connection.', 'offline'); }
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok || !j.access_token) throw new AuthError(j.error_description?.split('\r\n')[0] || 'Microsoft sign-in failed.', j.error || 'token');
+  tokens = { access: j.access_token, refresh: j.refresh_token || tokens?.refresh, exp: Date.now() + ((j.expires_in || 3600) - 120) * 1000 };
+  if (j.id_token) { try { const c = JSON.parse(atob(j.id_token.split('.')[1].replace(/-/g, '+').replace(/_/g, '/'))); account = { name: c.name || '', username: c.preferred_username || c.email || '' }; } catch {} }
+}
+
+/** A valid access token, refreshed in memory when needed. */
+export async function accessToken() {
+  if (tokens?.access && tokens.exp > Date.now()) return tokens.access;
+  if (!tokens?.refresh) throw new AuthError('Please sign in again.', 'expired');
+  refreshing ||= tokenRequest({ grant_type: 'refresh_token', refresh_token: tokens.refresh }).catch((e) => { tokens = null; throw e; }).finally(() => { refreshing = null; });
+  await refreshing; return tokens.access;
+}
+
+export function signOut({ everywhere = false } = {}) {
+  tokens = null; account = null; ls.del(LS_SEEN);
+  if (everywhere) location.assign(`${CONFIG.authority}/logout?post_logout_redirect_uri=${encodeURIComponent(redirectUri())}`);
+}
+
+// Test hook: lets the automated tests run without Microsoft. Only active on localhost.
+if (['localhost', '127.0.0.1'].includes(location.hostname) && window.__MYFYN_TEST_TOKEN__) {
+  tokens = { access: window.__MYFYN_TEST_TOKEN__, refresh: null, exp: Date.now() + 3600e3 };
+  account = { name: 'Test User', username: 'test@example.com' };
+}
