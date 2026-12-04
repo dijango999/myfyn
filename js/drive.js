@@ -91,3 +91,12 @@ export async function list(folder) {
 export async function remove(rel) {
   try { await gfetch(`${ROOT}:/${enc(rel)}`, { method: 'DELETE' }); } catch (e) { if (e.status !== 404) throw e; }
 }
+
+/** Ids needed to point another account at a folder in this app folder (creating it if needed): { id, driveId, webUrl }. */
+export async function folderInfo(rel) {
+  const sel = '$select=id,name,webUrl,parentReference,folder';
+  try { const it = await gfetch(`${ROOT}:/${enc(rel)}?${sel}`); return { id: it.id, driveId: it.parentReference?.driveId, webUrl: it.webUrl }; }
+  catch (e) { if (e.status !== 404) throw e; }
+  const it = await gfetch(`${ROOT}/children`, { method: 'POST', json: { name: rel, folder: {}, '@microsoft.graph.conflictBehavior': 'fail' } });
+  return { id: it.id, driveId: it.parentReference?.driveId, webUrl: it.webUrl };
+}

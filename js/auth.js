@@ -10,6 +10,7 @@ const LS_SEEN = 'myfyn.seen';
 const LS_CLIENT = 'myfyn.clientId';
 const LS_RT = 'myfyn.rt';
 const LS_GOLD = 'myfyn.gold';
+const LS_FAM = 'myfyn.family';
 let tokens = null;           // { access, refresh, exp }
 let account = null;          // { name, username }
 let refreshing = null;
@@ -53,7 +54,7 @@ export async function handleRedirect() {
     throw new AuthError(q.get('error_description') || 'Microsoft sign-in was cancelled.', q.get('error'));
   }
   await tokenRequest({ grant_type: 'authorization_code', code: q.get('code'), redirect_uri: redirectUri(), code_verifier: saved.verifier, ...(saved.scope ? { scope: saved.scope } : {}) });
-  ls.set(LS_SEEN, '1'); if (saved.scope) ls.set(LS_GOLD, '1');
+  ls.set(LS_SEEN, '1'); if (saved.scope) ls.set(saved.scope.includes('Files.Read.All') ? LS_FAM : LS_GOLD, '1');
   return 'signed-in';
 }
 
@@ -73,19 +74,25 @@ async function tokenRequest(fields) {
 // The normal sign-in stays limited to MyFin's own app folder. The extra Files.Read token is requested on demand
 // from the same refresh token, kept in memory, and used only to read one small file.
 export const goldGranted = () => ls.get(LS_GOLD) === '1';
-export const goldRevoke = () => { ls.del(LS_GOLD); gold = null; };
-let gold = null;
-export async function goldToken() {
-  if (gold && gold.exp > Date.now()) return gold.access;
+export const goldRevoke = () => { ls.del(LS_GOLD); extra.gold = null; };
+// ---- Optional read-only access to the family companion's shared folder (Files.Read.All: read files that were
+// shared with you). Asked for only when Family > Connect is tapped; used only for GET requests to that one folder.
+export const familyGranted = () => ls.get(LS_FAM) === '1';
+export const familyRevoke = () => { ls.del(LS_FAM); extra.family = null; };
+const extra = { gold: null, family: null };
+async function extraToken(kind, scope, flag, msg) {
+  const t = extra[kind]; if (t && t.exp > Date.now()) return t.access;
   const rt = tokens?.refresh || ls.get(LS_RT); if (!rt) throw new AuthError('Please sign in again.', 'expired');
-  let r; try { r = await fetch(`${CONFIG.authority}/token`, { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ client_id: clientId(), grant_type: 'refresh_token', refresh_token: rt, scope: 'Files.Read offline_access' }) }); }
+  let r; try { r = await fetch(`${CONFIG.authority}/token`, { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ client_id: clientId(), grant_type: 'refresh_token', refresh_token: rt, scope: `${scope} offline_access` }) }); }
   catch { throw new AuthError('No internet connection.', 'offline'); }
   const j = await r.json().catch(() => ({}));
-  if (!r.ok || !j.access_token) { if (/consent|interaction|invalid_grant/.test(j.error || '')) ls.del(LS_GOLD); throw new AuthError('Connect My Gold again to allow read-only access.', j.error || 'token'); }
+  if (!r.ok || !j.access_token) { if (/consent|interaction|invalid_grant/.test(j.error || '')) ls.del(flag); throw new AuthError(msg, j.error || 'token'); }
   if (j.refresh_token) { if (tokens) tokens.refresh = j.refresh_token; ls.set(LS_RT, j.refresh_token); }
-  gold = { access: j.access_token, exp: Date.now() + ((j.expires_in || 3600) - 120) * 1000 };
-  return gold.access;
+  extra[kind] = { access: j.access_token, exp: Date.now() + ((j.expires_in || 3600) - 120) * 1000 };
+  return extra[kind].access;
 }
+export const goldToken = () => extraToken('gold', 'Files.Read', LS_GOLD, 'Connect My Gold again to allow read-only access.');
+export const familyToken = () => extraToken('family', 'Files.Read.All', LS_FAM, 'Connect the family folder again to allow read-only access.');
 
 export async function restore() {
   const rt = ls.get(LS_RT); if (!rt || tokens || !clientId()) return !!tokens;
@@ -102,7 +109,7 @@ export async function accessToken() {
 }
 
 export function signOut({ everywhere = false } = {}) {
-  tokens = null; account = null; gold = null; ls.del(LS_SEEN); ls.del(LS_RT); ls.del(LS_GOLD);
+  tokens = null; account = null; extra.gold = extra.family = null; ls.del(LS_SEEN); ls.del(LS_RT); ls.del(LS_GOLD); ls.del(LS_FAM);
   if (everywhere) location.assign(`${CONFIG.authority}/logout?post_logout_redirect_uri=${encodeURIComponent(redirectUri())}`);
 }
 

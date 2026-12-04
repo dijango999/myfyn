@@ -1,6 +1,6 @@
 """Saved sign-in: opens without a Microsoft redirect; falls back when the saved token is rejected."""
 import subprocess, sys, time
-src = open('/home/claude/myfyn/tests/run.py').read(); exec(src.split('def main():')[0])
+src = open(__import__('os').path.join(__import__('os').path.dirname(__import__('os').path.abspath(__file__)), 'run.py')).read(); exec(src.split('def main():')[0])
 
 def page(b, rt, ok_token, nav):
     ctx = b.new_context(viewport={'width': 390, 'height': 844})
@@ -20,7 +20,7 @@ def main():
     time.sleep(0.8)
     try:
         with sync_playwright() as p:
-            b = p.chromium.launch(executable_path='/usr/bin/google-chrome', args=['--no-sandbox'])
+            b = p.chromium.launch(executable_path=CHROME, args=['--no-sandbox'])
             nav = []
             ctx, pg, calls = page(b, 'r1', True, nav); pg.wait_for_timeout(2500)
             ok('saved token signs in without leaving the page', not nav and any('refresh_token=r1' in c for c in calls), (nav, calls))

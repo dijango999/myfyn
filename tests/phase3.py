@@ -1,7 +1,7 @@
 """Phase 3 end-to-end: bills, claims, Zakat, property, vehicles, education — synthetic data only."""
 import re, subprocess, sys, time, datetime
-_r = open('/home/claude/myfyn/tests/run.py').read(); exec(_r.split('def main():')[0])
-_p2 = open('/home/claude/myfyn/tests/phase2.py').read(); exec('def sel' + _p2.split('def sel', 1)[1].split('def main():')[0])
+_r = open(__import__('os').path.join(__import__('os').path.dirname(__import__('os').path.abspath(__file__)), 'run.py')).read(); exec(_r.split('def main():')[0])
+_p2 = open(__import__('os').path.join(__import__('os').path.dirname(__import__('os').path.abspath(__file__)), 'phase2.py')).read(); exec('def sel' + _p2.split('def sel', 1)[1].split('def main():')[0])
 
 def sheet_save(pg, wait=700):
     pg.click('#fok'); pg.wait_for_timeout(wait)
@@ -11,7 +11,7 @@ def main():
     time.sleep(0.8); errors = []
     try:
         with sync_playwright() as p:
-            b = p.chromium.launch(executable_path='/usr/bin/google-chrome', args=['--no-sandbox'])
+            b = p.chromium.launch(executable_path=CHROME, args=['--no-sandbox'])
             ctx, A = new_page(b, 'A', errors)
             A.wait_for_selector('#pw1'); PW = 'correct horse battery staple'
             A.fill('#pw1', PW); A.fill('#pw2', PW); A.click('#next'); A.wait_for_selector('#rk')
@@ -99,7 +99,7 @@ def main():
             A.click('.tab[data-go=tx]'); A.wait_for_selector('#types'); A.click('#types [data-t="expense"]'); A.wait_for_timeout(400)
             ok('add-transaction form can link to a bill, vehicle or property', A.query_selector('#link') is not None)
             A.click('[data-back]') if A.query_selector('[data-back]') else None
-            nav(A, 'services'); ok('services register is honest', 'My Gold' in A.inner_text('main') and 'unsupported' in A.inner_text('main'))
+            nav(A, 'services'); ok('services register is honest', 'My Gold' in A.inner_text('main') and 'not possible' in A.inner_text('main'))
 
             # ---------- second device reads the same life data
             ctx2, B2 = new_page(b, 'B', errors); B2.wait_for_selector('#pw', timeout=15000); B2.fill('#pw', PW); B2.click('#go'); B2.wait_for_selector('.hero', timeout=20000)

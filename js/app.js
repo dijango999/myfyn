@@ -10,6 +10,7 @@ import * as Dev from './device.js';
 import { install as installLife } from './life.js';
 import { install as installFinance } from './finance.js';
 import * as G from './gmail.js';
+import * as Comp from './companion.js';
 let GM_BACK = G.capture() || (() => { try { const b = sessionStorage.getItem('myfyn.back'); sessionStorage.removeItem('myfyn.back'); return b || ''; } catch { return ''; } })();   // returning from Google sign-in? remember to land on the inbox
 
 const DEFAULT_HINT = 'Check your Gmail for the email "MyFin Recovery Code".';
@@ -132,7 +133,7 @@ document.addEventListener('visibilitychange', () => {
 
 // ------------------------------------------------------------------ screens
 const HISTORY = [];
-const TAB_OF = { account: 'accounts', 'acct-edit': 'accounts', loan: 'accounts', plan: 'more', reports: 'more', categories: 'more', security: 'more', settings: 'more', bills: 'more', bill: 'more', claims: 'more', zakat: 'more', zrec: 'more', services: 'more', props: 'more', prop: 'more', vehicles: 'more', vehicle: 'more', edu: 'more', child: 'more', import: 'more', imported: 'more', inbox: 'more' };
+const TAB_OF = { account: 'accounts', 'acct-edit': 'accounts', loan: 'accounts', plan: 'more', reports: 'more', categories: 'more', security: 'more', settings: 'more', bills: 'more', bill: 'more', claims: 'more', zakat: 'more', zrec: 'more', services: 'more', props: 'more', prop: 'more', vehicles: 'more', vehicle: 'more', edu: 'more', child: 'more', import: 'more', imported: 'more', inbox: 'more', family: 'more', calendar: 'more', health: 'more' };
 async function show(name, params = {}, { push = true } = {}) {
   if (push && UI.screen && UI.screen !== name) HISTORY.push([UI.screen, UI.params]);
   if (HISTORY.length > 30) HISTORY.shift();
@@ -548,6 +549,8 @@ const actions = {
 
 // ------------------------------------------------------------------ start
 async function start() {
+  // A family member's phone runs companion mode instead of a vault (Family companion, phase 7).
+  if (Comp.wanted()) return Comp.run({ view, openSheet, closeSheet, toast, esc, ask, intro });
   // The splash stays as a still loading screen while Microsoft confirms the session;
   // the opening animation plays once the app is ready to show something.
   let state = 'none';

@@ -6,6 +6,8 @@ import * as AU from './auth.js';
 import * as GL from './goldlink.js';
 import { install as installAssets } from './assets.js';
 import { install as installImports } from './imports.js';
+import { install as installConnect } from './connect.js';
+import { install as installFamily } from './family.js';
 import { makeKit, addMonths, uid, COUNTRY_OPTS, CUR_OPTS, today, daysTo, when, tone, sum } from './lifekit.js';
 
 const BILL_CATS = {
@@ -58,7 +60,7 @@ export function install(ctx, fin) {
     for (const b of of('bill')) {
       if (b.status === 'cancelled') continue;
       const d = b.status === 'trial' && b.trialEnd ? b.trialEnd : b.due; if (!d) continue;
-      out.push({ screen: 'bill', id: b.id, date: d, label: `${b.nick || b.provider}${b.status === 'trial' ? ' · trial ends' : ''}`, amount: b.amount, cur: b.cur, est: b.fixed === false, auto: b.autopay });
+      out.push({ screen: 'bill', id: b.id, date: d, label: `${b.nick || b.provider}${b.status === 'trial' ? ' · trial ends' : ''}`, amount: b.amount, cur: b.cur, est: b.fixed === false, auto: b.autopay, every: b.status === 'trial' ? 0 : Number(b.cycle) || 0 });
     }
     for (const v of of('vehicle')) if (v.status !== 'sold') for (const x of vehicleDates(v)) out.push({ screen: 'vehicle', id: v.id, ...x });
     for (const f of of('fee')) {
@@ -370,24 +372,10 @@ export function install(ctx, fin) {
     });
   };
 
-  // ------------------------------------------------------------------ connected services (feasibility register)
-  const REG = [
-    ['Microsoft OneDrive', 'Encrypted storage', 'implemented', 'Microsoft Graph, app-folder permission only. Free.'],
-    ['Gmail receipts and invoices', 'Find bills and payment emails', 'implemented', 'Read-only Gmail access (Financial inbox). Needs your own free Google client ID; it checks when you tap Check Gmail, never in the background. Not yet tried against a live Gmail account.'],
-    ['UAE bank connections', 'Pull balances and transactions', 'investigating', 'UAE Open Finance is regulated and mostly open to licensed providers. Personal access and cost are not confirmed. Nothing is connected.'],
-    ['India bank connections', 'Pull balances and transactions', 'investigating', 'Account Aggregator access is for registered institutions; a personal route is not confirmed. Nothing is connected.'],
-    ['DEWA, FEWA, SEWA, Etisalat, du', 'Fetch bills automatically', 'unsupported', 'No public personal API found. Track by hand with due dates, reminders and a link to the official site.'],
-    ['KSEB and Kerala government taxes', 'Fetch dues automatically', 'unsupported', 'No personal API found. Track by hand; MyFin never stores portal passwords.'],
-    ['My Gold', 'Final gold Zakat amount', 'implemented', 'Read-only. MyFin asks Microsoft once for read-only OneDrive access and reads one small file that My Gold publishes (needs My Gold 1.0.26 or later). Only the amount comes across; MyFin never recalculates gold Zakat. Entering the amount by hand also works. Not yet tried against your real OneDrive.'],
-    ['Background reminders and notifications', 'Alerts when the app is closed', 'deferred', 'Needs a server (cost and security). Reminders show inside the app, on Home and Bills.'],
-    ['Family companion app', 'Shared view for family', 'planned', 'Later phase.'],
-  ];
-  S.services = async () => `${crumb('More')}<h1>Connected services</h1><p class="lead">What MyFin can and cannot connect to, stated plainly. No live data is simulated.</p>
-    <div class="card list">${REG.map(([n, f, st, note]) => `<div class="row" style="align-items:flex-start"><span class="ic ${st === 'implemented' ? 'ok' : st === 'unsupported' ? 'bad' : 'warn'}">${st === 'implemented' ? ICON.check : ICON.history}</span><span><b>${esc(n)}</b><span class="s">${esc(f)} · <b>${esc(st)}</b></span><span class="s">${esc(note)}</span></span></div>`).join('')}</div>`;
-  B.services = (root) => root.querySelector('[data-back]').addEventListener('click', () => show('more'));
-
   // ------------------------------------------------------------------ assets (property, vehicles, education)
   const A = installAssets(K);
   const I = installImports(ctx, fin, { billSheet });
-  return { screens: { ...S, ...A.screens, ...I.screens }, binds: { ...B, ...A.binds, ...I.binds } };
+  Object.assign(K, { dueItems, upcoming: (D) => L.upcoming(D.acc, D.bal, today(), 60) });
+  const C = installConnect(K), F = installFamily(K);
+  return { screens: { ...S, ...A.screens, ...I.screens, ...C.screens, ...F.screens }, binds: { ...B, ...A.binds, ...I.binds, ...C.binds, ...F.binds } };
 }

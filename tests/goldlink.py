@@ -1,8 +1,8 @@
 """My Gold Zakat link: read-only consent, reading the published summary, manual fallback, no double counting."""
 import subprocess, sys, time, json, urllib.parse
-_r = open('/home/claude/myfyn/tests/run.py').read(); exec(_r.split('def main():')[0])
-_p2 = open('/home/claude/myfyn/tests/phase2.py').read(); exec('def sel' + _p2.split('def sel', 1)[1].split('def main():')[0])
-_p3 = open('/home/claude/myfyn/tests/phase3.py').read(); exec('def sheet_save' + _p3.split('def sheet_save', 1)[1].split('def main():')[0])
+_r = open(__import__('os').path.join(__import__('os').path.dirname(__import__('os').path.abspath(__file__)), 'run.py')).read(); exec(_r.split('def main():')[0])
+_p2 = open(__import__('os').path.join(__import__('os').path.dirname(__import__('os').path.abspath(__file__)), 'phase2.py')).read(); exec('def sel' + _p2.split('def sel', 1)[1].split('def main():')[0])
+_p3 = open(__import__('os').path.join(__import__('os').path.dirname(__import__('os').path.abspath(__file__)), 'phase3.py')).read(); exec('def sheet_save' + _p3.split('def sheet_save', 1)[1].split('def main():')[0])
 
 def main():
     srv = subprocess.Popen([sys.executable, '-m', 'http.server', str(PORT), '-d', ROOT], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
@@ -10,7 +10,7 @@ def main():
     summary = {'app': 'my-gold', 'kind': 'zakat-summary', 'version': 1, 'zakatDate': '2027-02-27', 'hijri': 'Ramadan 20, 1448 AH', 'amounts': {'AED': 1234.5, 'INR': 28000}, 'grams': 3.1, 'combined': True, 'updated': '2026-12-04T10:00:00Z'}
     try:
         with sync_playwright() as p:
-            b = p.chromium.launch(executable_path='/usr/bin/google-chrome', args=['--no-sandbox'])
+            b = p.chromium.launch(executable_path=CHROME, args=['--no-sandbox'])
             ctx, A = new_page(b, 'A', errors)
             H = {'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': '*'}
             def token(route):

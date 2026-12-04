@@ -1,6 +1,6 @@
 """Quick PIN and update button — synthetic data only."""
 import subprocess, sys, time
-src = open('/home/claude/myfyn/tests/run.py').read()
+src = open(__import__('os').path.join(__import__('os').path.dirname(__import__('os').path.abspath(__file__)), 'run.py')).read()
 exec(src.split('def main():')[0])
 INIT = INIT.replace("localStorage.setItem('myfyn.pinAsked', '1'); ", '')
 
@@ -9,7 +9,7 @@ def main():
     time.sleep(0.8); errors = []
     try:
         with sync_playwright() as p:
-            b = p.chromium.launch(executable_path='/usr/bin/google-chrome', args=['--no-sandbox'])
+            b = p.chromium.launch(executable_path=CHROME, args=['--no-sandbox'])
             ctx, A = new_page(b, 'A', errors)
             A.wait_for_selector('#pw1'); PW = 'correct horse battery staple'
             ok('update button is visible before sign-in', A.is_visible('#refreshBtn'))

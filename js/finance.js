@@ -423,6 +423,24 @@ export function install(ctx) {
     return id;
   }
 
+  /** Saves or deletes many transactions with one upload per year document. ops: [{ t, prev } | { remove: { id, doc } }]. */
+  async function saveTxBatch(ops) {
+    const byDoc = {}, out = [], push = (doc, id, t) => (byDoc[doc] ||= []).push([id, t]);
+    for (const op of ops) {
+      if (op.remove) { push(op.remove.doc, op.remove.id, null); out.push(op.remove); continue; }
+      const { t, prev } = op;
+      const codes = [t.currency, V.records('accounts')[t.toAccount]?.currency].filter(Boolean);
+      let rates = F.rates; if (L.daysBetween(t.date, M.todayISO()) > 3) rates = await FX.on(t.date) || F.rates;
+      t.rates = FX.pick(rates, codes); t.source = t.source || 'manual';
+      const doc = `tx-${t.date.slice(0, 4)}`, id = prev?.id || `t${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+      t._c = prev ? (V.records(prev.doc)[prev.id]?._c || new Date().toISOString()) : new Date().toISOString();
+      if (prev && prev.doc !== doc) push(prev.doc, prev.id, null);
+      push(doc, id, t); out.push({ id, doc });
+    }
+    for (const [doc, list] of Object.entries(byDoc)) await V.mutate(doc, (r) => { for (const [id, t] of list) { if (t) r[id] = t; else delete r[id]; } });
+    return out;
+  }
+
   // ---- activity
   S.activity = async () => {
     await ready(); const D = load(), cn = catName(D);
@@ -539,12 +557,12 @@ export function install(ctx) {
 
   // ---- more
   S.more = async () => {
-    const ico = (k) => ICON[{ security: 'shield', settings: 'user', reports: 'spark' }[k] || 'history'];
+    const ico = (k) => ICON[{ security: 'shield', health: 'shield', settings: 'user', family: 'user', reports: 'spark', services: 'cloud' }[k] || 'history'];
     const grp = (title, items) => `<h2>${title}</h2><div class="card list">${items.map(([k, t, d]) => `<button class="row" data-go="${k}"><span class="ic">${ico(k)}</span><span><b>${esc(t)}</b><span class="s">${esc(d)}</span></span><span class="end">${ICON.chev}</span></button>`).join('')}</div>`;
     return `<h1>More</h1>
-    ${grp('Life', [['bills', 'Bills, taxes & subscriptions', 'Due dates, renewals, what you pay every month'], ['props', 'Property', 'Homes, rent, deposits, construction'], ['vehicles', 'Vehicles', 'Fuel, running costs, renewals'], ['edu', 'Education', 'Children, schools, fees'], ['claims', 'Company claims', 'Expenses to be reimbursed'], ['zakat', 'Zakat', 'Calculate, pay and keep a record']])}
+    ${grp('Life', [['bills', 'Bills, taxes & subscriptions', 'Due dates, renewals, what you pay every month'], ['props', 'Property', 'Homes, rent, deposits, construction'], ['vehicles', 'Vehicles', 'Fuel, running costs, renewals'], ['edu', 'Education', 'Children, schools, fees'], ['claims', 'Company claims', 'Expenses to be reimbursed'], ['zakat', 'Zakat', 'Calculate, pay and keep a record'], ['family', 'Family companion', 'Expenses recorded by family on their phone']])}
     ${grp('Money', [['plan', 'Budgets & goals', 'Monthly limits and savings targets'], ['reports', 'Reports', 'Income, spending, categories, countries, export'], ['import', 'Import statement', 'Bank or card CSV, with duplicate check and reconciliation'], ['inbox', 'Financial inbox', 'Bills and receipts found in Gmail'], ['categories', 'Categories', 'Add, rename or hide categories']])}
-    ${grp('App', [['services', 'Connected services', 'What is connected, planned or not possible'], ['security', 'Security', 'Lock, PIN, recovery key, backups'], ['settings', 'Settings', 'Currencies, number format, theme']])}`;
+    ${grp('App', [['services', 'Connected services', 'What is connected, what it can see, what it costs'], ['calendar', 'Calendar reminders', 'Due dates in your phone\'s Calendar'], ['health', 'Security & cost check', 'What to review, what MyFin costs'], ['security', 'Security', 'Lock, PIN, recovery key, backups'], ['settings', 'Settings', 'Currencies, number format, theme']])}`;
   };
   B.more = (root) => root.querySelectorAll('[data-go]').forEach((b) => b.addEventListener('click', () => show(b.dataset.go)));
 
@@ -574,5 +592,5 @@ export function install(ctx) {
     root.querySelectorAll('[data-add]').forEach((b) => b.addEventListener('click', () => sheet(null, b.dataset.add)));
   };
 
-  return { screens: S, binds: B, refreshRates: () => { F.rates = null; }, api: { saveTx, load, ready, catName, setLifeBlock: (f) => { lifeBlock = f; } } };
+  return { screens: S, binds: B, refreshRates: () => { F.rates = null; }, api: { saveTx, saveTxBatch, load, ready, catName, setLifeBlock: (f) => { lifeBlock = f; } } };
 }

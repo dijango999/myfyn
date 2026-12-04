@@ -1,6 +1,6 @@
 """Quick open: after one master-password unlock the app opens with no password or PIN, until turned off."""
 import subprocess, sys, time
-src = open('/home/claude/myfyn/tests/run.py').read(); exec(src.split('def main():')[0])
+src = open(__import__('os').path.join(__import__('os').path.dirname(__import__('os').path.abspath(__file__)), 'run.py')).read(); exec(src.split('def main():')[0])
 INIT = INIT.replace("localStorage.setItem('myfyn.quickOff', '1'); ", '')
 
 def main():
@@ -8,7 +8,7 @@ def main():
     time.sleep(0.8); errors = []
     try:
         with sync_playwright() as p:
-            b = p.chromium.launch(executable_path='/usr/bin/google-chrome', args=['--no-sandbox'])
+            b = p.chromium.launch(executable_path=CHROME, args=['--no-sandbox'])
             ctx, A = new_page(b, 'A', errors)
             A.wait_for_selector('#pw1'); PW = 'correct horse battery staple'
             A.fill('#pw1', PW); A.fill('#pw2', PW); A.click('#next'); A.wait_for_selector('#rk')

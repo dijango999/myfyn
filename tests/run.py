@@ -3,7 +3,9 @@ Run: python3 tests/run.py   (serves the app on localhost:8791)"""
 import json, re, subprocess, sys, time, base64, urllib.parse
 from playwright.sync_api import sync_playwright
 
-ROOT = '/home/claude/myfyn'
+import os
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+CHROME = next((c for c in ['/usr/bin/google-chrome', '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'] if os.path.exists(c)), None)
 PORT = 8791
 FILES = {}       # path -> {'body': str, 'etag': str, 'mod': iso}
 CALLS = []
@@ -97,7 +99,7 @@ def main():
     errors = []
     try:
         with sync_playwright() as p:
-            b = p.chromium.launch(executable_path='/usr/bin/google-chrome', args=['--no-sandbox'])
+            b = p.chromium.launch(executable_path=CHROME, args=['--no-sandbox'])
 
             # ---------- device A: create the vault
             ctxA, A = new_page(b, 'A', errors)
