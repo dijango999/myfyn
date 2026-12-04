@@ -9,6 +9,7 @@ const SS_KEY = 'myfyn.pkce';
 const LS_SEEN = 'myfyn.seen';
 const LS_CLIENT = 'myfyn.clientId';
 const LS_RT = 'myfyn.rt';
+const LS_GOLD = 'myfyn.gold';
 let tokens = null;           // { access, refresh, exp }
 let account = null;          // { name, username }
 let refreshing = null;
@@ -27,16 +28,16 @@ export const who = () => account;
 export class AuthError extends Error { constructor(m, code) { super(m); this.name = 'AuthError'; this.code = code; } }
 
 /** Leaves the page for Microsoft's sign-in. silent = no screen if the Microsoft session is still alive. */
-export async function signIn({ silent = false } = {}) {
+export async function signIn({ silent = false, extra = '' } = {}) {
   if (!clientId()) throw new AuthError('MyFyn is not registered with Microsoft yet.', 'no_client');
-  const verifier = rand(48), state = rand(16);
+  const verifier = rand(48), state = rand(16), scope = extra ? `${CONFIG.scopes} ${extra}` : CONFIG.scopes;
   const challenge = b64url(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier)));
-  try { sessionStorage.setItem(SS_KEY, JSON.stringify({ verifier, state, silent })); } catch {}
+  try { sessionStorage.setItem(SS_KEY, JSON.stringify({ verifier, state, silent, scope: extra ? scope : '' })); } catch {}
   const p = new URLSearchParams({
     client_id: clientId(), response_type: 'code', redirect_uri: redirectUri(), response_mode: 'query',
-    scope: CONFIG.scopes, state, code_challenge: challenge, code_challenge_method: 'S256',
+    scope, state, code_challenge: challenge, code_challenge_method: 'S256',
   });
-  p.set('prompt', silent ? 'none' : 'select_account');
+  p.set('prompt', silent ? 'none' : extra ? 'consent' : 'select_account');
   location.assign(`${CONFIG.authority}/authorize?${p}`);
 }
 
@@ -51,8 +52,8 @@ export async function handleRedirect() {
     if (saved.silent) return 'silent-failed';
     throw new AuthError(q.get('error_description') || 'Microsoft sign-in was cancelled.', q.get('error'));
   }
-  await tokenRequest({ grant_type: 'authorization_code', code: q.get('code'), redirect_uri: redirectUri(), code_verifier: saved.verifier });
-  ls.set(LS_SEEN, '1');
+  await tokenRequest({ grant_type: 'authorization_code', code: q.get('code'), redirect_uri: redirectUri(), code_verifier: saved.verifier, ...(saved.scope ? { scope: saved.scope } : {}) });
+  ls.set(LS_SEEN, '1'); if (saved.scope) ls.set(LS_GOLD, '1');
   return 'signed-in';
 }
 
@@ -68,6 +69,24 @@ async function tokenRequest(fields) {
 }
 
 /** Signs in again from the saved refresh token without leaving the page. Returns true, false (needs login) or 'offline'. */
+// ---- Optional read-only access to the family's My Gold folder (asked for only when the person taps Connect).
+// The normal sign-in stays limited to MyFin's own app folder. The extra Files.Read token is requested on demand
+// from the same refresh token, kept in memory, and used only to read one small file.
+export const goldGranted = () => ls.get(LS_GOLD) === '1';
+export const goldRevoke = () => { ls.del(LS_GOLD); gold = null; };
+let gold = null;
+export async function goldToken() {
+  if (gold && gold.exp > Date.now()) return gold.access;
+  const rt = tokens?.refresh || ls.get(LS_RT); if (!rt) throw new AuthError('Please sign in again.', 'expired');
+  let r; try { r = await fetch(`${CONFIG.authority}/token`, { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ client_id: clientId(), grant_type: 'refresh_token', refresh_token: rt, scope: 'Files.Read offline_access' }) }); }
+  catch { throw new AuthError('No internet connection.', 'offline'); }
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok || !j.access_token) { if (/consent|interaction|invalid_grant/.test(j.error || '')) ls.del(LS_GOLD); throw new AuthError('Connect My Gold again to allow read-only access.', j.error || 'token'); }
+  if (j.refresh_token) { if (tokens) tokens.refresh = j.refresh_token; ls.set(LS_RT, j.refresh_token); }
+  gold = { access: j.access_token, exp: Date.now() + ((j.expires_in || 3600) - 120) * 1000 };
+  return gold.access;
+}
+
 export async function restore() {
   const rt = ls.get(LS_RT); if (!rt || tokens || !clientId()) return !!tokens;
   try { await tokenRequest({ grant_type: 'refresh_token', refresh_token: rt }); ls.set(LS_SEEN, '1'); return true; }
@@ -83,7 +102,7 @@ export async function accessToken() {
 }
 
 export function signOut({ everywhere = false } = {}) {
-  tokens = null; account = null; ls.del(LS_SEEN); ls.del(LS_RT);
+  tokens = null; account = null; gold = null; ls.del(LS_SEEN); ls.del(LS_RT); ls.del(LS_GOLD);
   if (everywhere) location.assign(`${CONFIG.authority}/logout?post_logout_redirect_uri=${encodeURIComponent(redirectUri())}`);
 }
 

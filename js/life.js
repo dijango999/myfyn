@@ -2,6 +2,8 @@
 // Payments are ordinary ledger transactions linked to the bill (t.link), so nothing is counted twice.
 import * as L from './ledger.js';
 import * as M from './money.js';
+import * as AU from './auth.js';
+import * as GL from './goldlink.js';
 import { install as installAssets } from './assets.js';
 import { install as installImports } from './imports.js';
 import { makeKit, addMonths, uid, COUNTRY_OPTS, CUR_OPTS, today, daysTo, when, tone, sum } from './lifekit.js';
@@ -289,7 +291,7 @@ export function install(ctx, fin) {
       <div class="kv"><span>Nisab used</span><b>${cfg.nisab ? money(cfg.nisab, rep) : 'Not set'}</b></div>
       <div class="kv"><span>Zakat on money assets</span><b>${money(c.due, rep)}</b></div>
       <div class="kv"><span>Gold Zakat (from My Gold)</span><b>${cfg.gold?.amount ? money(c.gold, rep) : 'Not entered'}</b></div></div>
-    <div class="card"><b>My Gold</b><p class="small">Gold stays in My Gold. Enter only its final gold Zakat amount here. Do not also put gold inside an account, or it would be counted twice. ${cfg.gold ? `Entered ${esc(M.fmt(cfg.gold.amount, cfg.gold.cur))} for ${esc(cfg.gold.date || '')}${cfg.gold.ref ? `, ref ${esc(cfg.gold.ref)}` : ''}, updated ${esc(cfg.gold.updated || '')}.` : ''}</p><div class="btn-row"><button class="btn wide" id="gold">${cfg.gold ? 'Update' : 'Enter'} gold Zakat amount</button></div></div>
+    <div class="card pad"><b>My Gold</b><p class="small">Gold stays in My Gold. Only its final gold Zakat amount comes here, never the items, weights or photos. Do not also put gold inside an account, or it would be counted twice. ${cfg.gold ? `${cfg.gold.auto ? 'Read from My Gold' : 'Entered by hand'}: ${esc(M.fmt(cfg.gold.amount, cfg.gold.cur))} for ${esc(cfg.gold.date || '')}${cfg.gold.ref ? `, ${esc(cfg.gold.ref)}` : ''}, updated ${esc(cfg.gold.updated || '')}.` : ''}</p><p class="err" id="gerr"></p><div class="btn-row">${AU.goldGranted() ? '<button class="btn primary wide" id="gget">Get amount from My Gold</button>' : '<button class="btn primary wide" id="gconn">Connect My Gold (read-only)</button>'}<button class="btn wide" id="gold">${cfg.gold ? 'Edit' : 'Enter'} by hand</button></div>${AU.goldGranted() ? '' : '<p class="small">Connecting asks Microsoft once for read-only access to your OneDrive files. MyFin uses it to read one small file written by My Gold, and nothing else. You can also enter the amount by hand.</p>'}</div>
     <h2 class="gh"><span>Manual adjustments</span><button class="link" id="madd">+ Add</button></h2>
     <div class="card list">${(cfg.manual || []).map((m, i) => `<button class="row" data-m="${i}"><span class="ic">${ICON.plus}</span><span><b>${esc(m.label)}</b><span class="s">${esc(m.note || 'No explanation')}</span></span><span class="end">${money(m.amount, rep)}</span></button>`).join('') || '<p class="small">Other eligible assets (for example money held outside MyFin). Each needs a reason.</p>'}</div>
     <h2>Saved calculations</h2>
@@ -314,6 +316,19 @@ export function install(ctx, fin) {
       onSave: async (o) => { const list = [...(cfg.manual || [])]; const rec = { label: o.label, amount: o.amount, note: o.note }; if (i == null) list.push(rec); else list[i] = rec; await save({ manual: list }); } }); };
     root.querySelector('#madd').addEventListener('click', () => manual(null));
     root.querySelectorAll('[data-m]').forEach((b) => b.addEventListener('click', () => manual(+b.dataset.m)));
+    const fetchGold = async (quiet) => {
+      const err = root.querySelector('#gerr'); if (err && !quiet) err.textContent = 'Reading My Gold…';
+      try {
+        const s = await GL.fetchSummary(), cur = s.amounts[D.rep] != null ? D.rep : Object.keys(s.amounts)[0], amount = M.toMinor(s.amounts[cur].toFixed(M.dp(cur)), cur);
+        const prev = cfg.gold;
+        if (prev?.auto && prev.amount === amount && prev.cur === cur && prev.date === s.zakatDate) { if (err) err.textContent = ''; if (!quiet) toast('Already up to date'); return; }
+        await save({ gold: { amount, cur, date: s.zakatDate, ref: s.hijri ? `My Gold, ${s.hijri}` : 'My Gold', updated: today(), auto: true, src: s.updated } });
+        if (!quiet) toast('Gold Zakat updated from My Gold');
+      } catch (e) { if (err && !quiet) err.textContent = e.message; }
+    };
+    root.querySelector('#gconn')?.addEventListener('click', async () => { try { sessionStorage.setItem('myfyn.back', 'zakat'); await AU.signIn({ extra: 'Files.Read' }); } catch (e) { root.querySelector('#gerr').textContent = e.message; } });
+    root.querySelector('#gget')?.addEventListener('click', () => fetchGold(false));
+    if (AU.goldGranted() && Date.now() - (UIs.goldAt || 0) > 30 * 60e3) { UIs.goldAt = Date.now(); fetchGold(true); }
     root.querySelector('#gold').addEventListener('click', () => form({ title: 'Gold Zakat from My Gold', lead: 'Read-only copy of the final figure.', values: { cur: cfg.gold?.cur || D.rep, ...(cfg.gold || {}), date: cfg.gold?.date || today() },
       fields: [{ k: 'amount', label: 'Final gold Zakat amount', t: 'money', req: true }, { k: 'cur', label: 'Currency', t: 'sel', opts: CUR_OPTS }, { k: 'date', label: 'Calculation date', t: 'date' }, { k: 'ref', label: 'Reference / year', t: 'text' }],
       onDelete: cfg.gold ? async () => { await save({ gold: null }); } : null,
@@ -363,7 +378,7 @@ export function install(ctx, fin) {
     ['India bank connections', 'Pull balances and transactions', 'investigating', 'Account Aggregator access is for registered institutions; a personal route is not confirmed. Nothing is connected.'],
     ['DEWA, FEWA, SEWA, Etisalat, du', 'Fetch bills automatically', 'unsupported', 'No public personal API found. Track by hand with due dates, reminders and a link to the official site.'],
     ['KSEB and Kerala government taxes', 'Fetch dues automatically', 'unsupported', 'No personal API found. Track by hand; MyFin never stores portal passwords.'],
-    ['My Gold', 'Final gold Zakat amount', 'investigating', 'A separate app with its own OneDrive folder. MyFin\'s narrow permission cannot read it, so the amount is entered by hand for now.'],
+    ['My Gold', 'Final gold Zakat amount', 'implemented', 'Read-only. MyFin asks Microsoft once for read-only OneDrive access and reads one small file that My Gold publishes (needs My Gold 1.0.26 or later). Only the amount comes across; MyFin never recalculates gold Zakat. Entering the amount by hand also works. Not yet tried against your real OneDrive.'],
     ['Background reminders and notifications', 'Alerts when the app is closed', 'deferred', 'Needs a server (cost and security). Reminders show inside the app, on Home and Bills.'],
     ['Family companion app', 'Shared view for family', 'planned', 'Later phase.'],
   ];

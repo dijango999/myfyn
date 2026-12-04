@@ -10,7 +10,7 @@ import * as Dev from './device.js';
 import { install as installLife } from './life.js';
 import { install as installFinance } from './finance.js';
 import * as G from './gmail.js';
-let GM_BACK = G.capture();   // returning from Google sign-in? remember to land on the inbox
+let GM_BACK = G.capture() || (() => { try { const b = sessionStorage.getItem('myfyn.back'); sessionStorage.removeItem('myfyn.back'); return b || ''; } catch { return ''; } })();   // returning from Google sign-in? remember to land on the inbox
 
 const DEFAULT_HINT = 'Check your Gmail for the email "MyFin Recovery Code".';
 const recoveryHint = () => V.keyring()?.recoveryHint || DEFAULT_HINT;
