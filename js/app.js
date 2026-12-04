@@ -197,7 +197,7 @@ const SCREENS = {
       <p class="lead" style="margin:0 auto">${esc(A.who()?.username || '')}</p>
     </div>
     ${bio ? `<div class="btn-row"><button class="btn gold wide" id="bio">${ICON.face} Unlock with ${C.bioName()}</button></div>` : ''}
-    <div class="field"><label for="pw">Master password</label><input id="pw" type="password" autocomplete="current-password"></div>
+    <input type="text" name="username" value="MyFin vault" autocomplete="username" tabindex="-1" aria-hidden="true" style="position:absolute;opacity:0;height:0;width:0;pointer-events:none"><div class="field"><label for="pw">Master password</label><input id="pw" type="password" autocomplete="current-password"></div>
     <p class="err" id="err"></p>
     <div class="btn-row"><button class="btn primary wide" id="go">Unlock</button><button class="btn wide" id="rec">Forgot it? Use recovery key</button></div>`;
   },
