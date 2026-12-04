@@ -96,7 +96,7 @@ def main():
             nav(A, 'bills'); ok('bill exists in Bills', 'DEWA' in A.inner_text('main'))
             # returning from Google with a token in the URL hash
             A.evaluate("sessionStorage.removeItem('myfyn.gm'); sessionStorage.setItem('myfyn.gm.state','st1'); sessionStorage.setItem('myfyn.gm.back','inbox')")
-            A.goto(A.url.split('#')[0] + '#access_token=tok123&token_type=Bearer&expires_in=3600&state=st1'); A.reload(); A.wait_for_selector('#pw', timeout=20000); A.fill('#pw', PW); A.click('#go'); A.wait_for_selector('#gscan', timeout=20000)
+            A.goto(A.url.split('#')[0] + '#access_token=tok123&token_type=Bearer&expires_in=3600&state=st1'); A.reload(); A.wait_for_selector('#gscan', timeout=20000)
             ok('returning from Google lands on the inbox, connected, hash cleared', A.locator('#gscan').count() == 1 and '#' not in A.url and 'tok123' in A.evaluate("sessionStorage.getItem('myfyn.gm')"))
             A.evaluate("sessionStorage.setItem('myfyn.gm.state','st2')"); A.goto(A.url.split('#')[0] + '#access_token=evil&expires_in=3600&state=WRONG'); A.reload(); A.wait_for_selector('#pw', timeout=20000); A.wait_for_timeout(500)
             ok('a token with the wrong state is ignored', 'evil' not in (A.evaluate("sessionStorage.getItem('myfyn.gm')") or ''))

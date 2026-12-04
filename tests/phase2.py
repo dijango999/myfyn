@@ -129,8 +129,8 @@ def main():
             ok('second device decrypts the same accounts', 'AED 25,000.00' in Bp.inner_text('main') and 'Car loan' in Bp.inner_text('main'))
             Bp.click('.tab[data-go=tx]'); Bp.wait_for_selector('#types'); Bp.screenshot(path='/tmp/p2_tx.png')
             # recovery reminder
-            Bp.click('#lockBtn'); Bp.wait_for_selector('#rec'); Bp.click('#rec'); Bp.wait_for_timeout(400)
-            ok('recovery screen reminds about Gmail "MyFin Recovery Code"', 'MyFin Recovery Code' in Bp.inner_text('main'))
+            Bp.evaluate("document.querySelector('#lockBtn').click()"); Bp.wait_for_selector('#pw'); Bp.wait_for_timeout(400)
+            ok('device setup reminds about Gmail "MyFin Recovery Code"', 'MyFin Recovery Code' in Bp.inner_text('main'))
             b.close()
     finally:
         srv.terminate()

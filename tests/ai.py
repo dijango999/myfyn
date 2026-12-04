@@ -115,7 +115,7 @@ def main():
             ok('choice lists offer "Add your own"', A.is_visible('#f-cat-new'))
             A.fill('#f-provider', 'Maria'); A.fill('#f-amount', '1500'); A.click('#fok'); A.wait_for_timeout(1200)
             ok('the new type is saved and offered next time', 'Maid salary' in json.dumps(A.evaluate("import('/js/store.js').then(V => V.settings().customOpts)")) and 'Maid salary' in A.inner_text('main'), A.inner_text('main')[:300])
-            A.click('#lockBtn'); A.wait_for_selector('#pw')
+            A.evaluate("document.querySelector('#lockBtn').click()"); A.wait_for_selector('#pw')
             ok('chat hidden and cleared when locked', not A.is_visible('#aiFab') and A.locator('.ai-msg.me').count() == 0)
             real = [e for e in errors if 'Failed to load resource' not in e]; ok('no script errors', not real, real[:3])
             b.close()

@@ -105,7 +105,6 @@ export function install(ctx) {
       [life.some((r) => r.kind === 'zakat'), 'Work out your Zakat', 'Once a year, with gold from My Gold', 'zakat'],
       [!!V.records('family').cfg, 'Set up the family companion', 'Track the India household\'s spending', 'family'],
       [(() => { try { return !!localStorage.getItem('myfyn.cal.done'); } catch { return false; } })(), 'Add reminders to Calendar', 'Due dates remind you even when MyFin is closed', 'calendar'],
-      [Q.hasPin() || (() => { try { return localStorage.getItem('myfyn.quickOff') === '1'; } catch { return false; } })(), 'Protect MyFin with a PIN', 'Quick open lets anyone with your phone in', 'security'],
     ];
     const doneN = steps.filter((x) => x[0]).length, showSetup = doneN < steps.length && !st.homeSetupHidden;
     const setup = showSetup ? `<div class="card setup"><div class="gh"><b>Get started</b><span class="small">${doneN} of ${steps.length} done</span></div><span class="track"><i style="width:${(doneN / steps.length) * 100}%;background:var(--amber)"></i></span>

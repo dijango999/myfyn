@@ -89,7 +89,8 @@ function ask({ title, text, ok = 'Continue', danger = false }) {
 
 // ------------------------------------------------------------------ chrome
 function setChrome(unlocked) {
-  $('#tabs').hidden = !unlocked; $('#lockBtn').hidden = !unlocked; $('#eye').hidden = !unlocked;
+  $('#tabs').hidden = !unlocked; $('#lockBtn').hidden = true; // no lock button: MyFin opens instantly on known devices
+  $('#eye').hidden = !unlocked;
   $('#refreshBtn').setAttribute('aria-label', unlocked ? 'Refresh data' : 'Update app'); $('#refreshBtn').title = unlocked ? 'Get the latest data from OneDrive' : 'Update the app';
   AI?.setVisible(unlocked);
   $('#bellBtn').hidden = !unlocked; if (unlocked) updateBell();
@@ -98,7 +99,7 @@ function setChrome(unlocked) {
 // Wide screens list every section in the sidebar (hidden on phones, where More holds them).
 $('#tabs').insertAdjacentHTML('beforeend', SEC.SECTIONS.map(([g, items]) => `<div class="side-h">${esc(g)}</div>${items.map(([k, label]) => `<button class="tab side" data-go="${k}">${SEC.ICONS[k]}<span>${esc(label)}</span></button>`).join('')}`).join(''));
 document.querySelectorAll('.tab').forEach((t) => t.addEventListener('click', () => show(t.dataset.go)));
-$('#lockBtn').addEventListener('click', () => { if (UI.quick) { UI.noQuick = true; V.lock(); } else autoLock(); });
+$('#lockBtn').addEventListener('click', () => { UI.noQuick = true; V.lock(); });
 // Notification center: dues, budgets and mismatches, worked out from your data each time a screen opens.
 function updateBell() {
   if (!V.isUnlocked()) return;
@@ -155,6 +156,7 @@ const lockMinutes = () => +(UI.settings?.lockMinutes || CONFIG.lockAfterMinutes)
 let closePin = null, hardT = null;
 /** With a quick PIN set the screen is covered by the PIN pad; otherwise (or after 30 min) the vault locks fully. */
 function autoLock() {
+  return; // MyFin opens instantly on known devices: no automatic lock, no PIN.
   if (!V.isUnlocked() || UI.quick) return;
   if (!Q.hasPin()) return V.lock();
   if (closePin) return;
@@ -249,19 +251,17 @@ const SCREENS = {
     <p class="err" id="err"></p>
     <div class="btn-row"><button class="btn primary wide" id="create">Create my encrypted vault</button><button class="btn wide" id="back">Show the key again</button></div>`,
 
-  unlock: async () => {
-    const k = V.keyring(); const bio = (k?.wraps.passkeys || []).length && await C.bioAvailable();
-    return `
-    <div class="center" style="min-height:52vh">
-      <span class="icon-btn" style="width:64px;height:64px;border-radius:20px">${ICON.lock}</span>
-      <h1 style="margin:0">MyFin is locked</h1>
-      <p class="lead" style="margin:0 auto">${esc(A.who()?.username || '')}</p>
+  unlock: async () => `
+    <div class="center" style="min-height:40vh">
+      <span class="icon-btn" style="width:64px;height:64px;border-radius:20px">${ICON.key}</span>
+      <h1 style="margin:0">Set up this device</h1>
+      <p class="lead" style="margin:0 auto">MyFin opens straight away on devices it knows. To add this one, enter your recovery key once.</p>
+      <p class="small" style="margin:0 auto">${esc(A.who()?.username || '')}</p>
     </div>
-    ${bio ? `<div class="btn-row"><button class="btn gold wide" id="bio">${ICON.face} Unlock with ${C.bioName()}</button></div>` : ''}
-    <input type="text" name="username" value="MyFin vault" autocomplete="username" tabindex="-1" aria-hidden="true" style="position:absolute;opacity:0;height:0;width:0;pointer-events:none"><div class="field"><label for="pw">Master password</label><input id="pw" type="password" autocomplete="current-password"></div>
+    <input type="text" name="username" value="MyFin vault" autocomplete="username" tabindex="-1" aria-hidden="true" style="position:absolute;opacity:0;height:0;width:0;pointer-events:none">
+    <div class="field"><label for="pw">Recovery key</label><input id="pw" type="password" autocomplete="current-password" autocapitalize="characters" spellcheck="false" placeholder="XXXX-XXXX-…"><span class="hint">${esc(recoveryHint())} Your old master password works here too.</span></div>
     <p class="err" id="err"></p>
-    <div class="btn-row"><button class="btn primary wide" id="go">Unlock</button><button class="btn wide" id="rec">Forgot it? Use recovery key</button></div>`;
-  },
+    <div class="btn-row"><button class="btn primary wide" id="go">Open MyFin</button></div>`,
 
   recover: () => `
     <h1>Unlock with your recovery key</h1>
@@ -280,28 +280,14 @@ const SCREENS = {
     const logs = V.securityLog().slice(0, 12);
     return `
     <h1>Security</h1>
-    <p class="lead">Locks after ${lockMinutes()} minutes without use, or a minute after you leave the app.</p>
+    <p class="lead">MyFin opens straight away on this device. Your data stays encrypted in OneDrive; a new device needs your recovery key once.</p>
     <div class="card list">
-      <button class="row" data-act="lock"><span class="ic">${ICON.lock}</span><span><b>Lock now</b><span class="s">Clears every key from memory</span></span><span class="end">${ICON.chev}</span></button>
-      <button class="row" data-act="pw"><span class="ic">${ICON.key}</span><span><b>Change master password</b><span class="s">Your data is not re-encrypted; only the lock changes</span></span><span class="end">${ICON.chev}</span></button>
       <button class="row" data-act="rk-check"><span class="ic ${h.recoveryConfirmed ? 'ok' : 'warn'}">${ICON.check}</span><span><b>Check recovery key</b><span class="s">${h.recoveryConfirmed ? `Last confirmed ${when(h.recoveryConfirmed)}` : 'Not confirmed'}</span></span><span class="end">${ICON.chev}</span></button>
       <button class="row" data-act="rk-hint"><span class="ic">${ICON.history}</span><span><b>Recovery key reminder</b><span class="s">${esc(recoveryHint())}</span></span><span class="end">${ICON.chev}</span></button>
       <button class="row" data-act="rk-new"><span class="ic">${ICON.key}</span><span><b>Make a new recovery key</b><span class="s">The old key stops working</span></span><span class="end">${ICON.chev}</span></button>
     </div>
-    <h2>Quick open</h2>
-    <p class="small">For now MyFin opens on this device with no password or PIN. Anyone who can use this browser can open it. Turn it off to ask for the master password (or PIN) again.</p>
-    <div class="card list"><button class="row" data-act="quick-tog"><span class="ic ${UI.quick ? 'warn' : 'ok'}">${UI.quick ? ICON.history : ICON.check}</span><span><b>${UI.quick ? 'Open without password or PIN: On' : 'Open without password or PIN: Off'}</b><span class="s">${UI.quick ? 'Tap to turn off and require the master password' : 'Tap to turn on for this device'}</span></span><span class="end">${ICON.chev}</span></button></div>
-    <h2>Quick PIN</h2>
-    <p class="small">With a 4-digit PIN, MyFin opens on this phone without the master password, even after the app restarts. The vault key is kept on the phone locked by your PIN and a device-only key. 5 wrong PINs delete it and the master password is needed again.</p>
-    <div class="card list">
-      <button class="row" data-act="pin-set"><span class="ic ${Q.hasPin() ? 'ok' : ''}">${Q.hasPin() ? ICON.check : ICON.plus}</span><span><b>${Q.hasPin() ? 'Change PIN' : 'Set a 4-digit PIN'}</b><span class="s">${Q.hasPin() ? 'On for this device' : 'Off'}</span></span><span class="end">${ICON.chev}</span></button>
-      ${Q.hasPin() ? `<button class="row" data-act="pin-off"><span class="ic bad">${ICON.out}</span><span><b>Turn PIN off</b><span class="s">Back to the master password every time</span></span><span class="end">${ICON.chev}</span></button>` : ''}
-    </div>
-    <h2>${C.bioName()}</h2>
-    <div class="card list">
-      ${h.passkeys.map((p) => `<button class="row" data-act="bio-del" data-id="${esc(p.credId)}"><span class="ic ok">${ICON.face}</span><span><b>${esc(p.device)}</b><span class="s">Added ${when(p.added)} · tap to remove</span></span><span class="end">${ICON.trash}</span></button>`).join('')}
-      ${bio ? `<button class="row" data-act="bio-add"><span class="ic">${ICON.plus}</span><span><b>Turn on for this device</b><span class="s">Unlock with ${C.bioName()} instead of typing</span></span><span class="end">${ICON.chev}</span></button>` : `<p class="small" style="margin:6px 4px">${C.bioName()} isn't available in this browser.</p>`}
-    </div>
+    <h2>This device</h2>
+    <div class="card list"><button class="row" data-act="forget"><span class="ic bad">${ICON.out}</span><span><b>Forget this device</b><span class="s">MyFin will ask for the recovery key here next time</span></span><span class="end">${ICON.chev}</span></button></div>
     <h2>Backups</h2>
     <p class="small">Encrypted copies in OneDrive › Apps › MyFyn › backups, made daily. ${CONFIG.keepBackups} are kept. Once a month, copy the newest one into your OneDrive Personal Vault.</p>
     <div class="card list">
@@ -384,26 +370,20 @@ const BIND = {
   },
   unlock() {
     const go = async () => {
-      const pw = $('#pw').value; if (!pw) { $('#err').textContent = 'Enter your master password.'; return; }
-      await busy('Unlocking…', async () => { await V.unlockWithPassword(pw); await afterUnlock(); }, 'unlock');
+      const v = $('#pw').value.trim(); if (!v) { $('#err').textContent = 'Enter your recovery key.'; return; }
+      const isKey = /^[A-Z0-9]{4}(-?[A-Z0-9]{4}){11}$/i.test(v.replace(/\s+/g, ''));
+      await busy('Opening…', async () => {
+        if (isKey) await V.unlockWithRecovery(v.replace(/\s+/g, '').toUpperCase()); else await V.unlockWithPassword(v);
+        await afterUnlock();
+      }, 'unlock');
     };
     $('#go').addEventListener('click', go);
     $('#pw').addEventListener('keydown', (e) => { if (e.key === 'Enter') go(); });
-    $('#rec').addEventListener('click', () => show('recover'));
+    const manual = UI.noQuick; // stays set until the next successful open (afterUnlock clears it)
     Dev.openHas().then(async (h) => {
-      if (!h || UI.noQuick) return;
+      if (!h || manual) return;
       try { await V.unlockWithDeviceKey(await Dev.openKey()); UI.quick = true; await afterUnlock(); }
-      catch { await Dev.openClear(); const e = $('#err'); if (e) e.textContent = 'Quick open stopped working here. Enter the master password.'; }
-    });
-    if (UI.noPad || UI.noQuick) UI.noPad = false;
-    else Dev.has().then((h) => {
-      if (!h || UI.screen !== 'unlock' || document.getElementById('pinlock')) return;
-      Q.showPinLock({ mark: 'assets/mark.png', title: 'Enter your PIN', cancelText: 'Use master password',
-        verify: async (pin) => { const raw = await Dev.unlock(pin); await V.unlockWithDeviceKey(raw); return true; },
-        onUnlock: () => afterUnlock(), onFail: (msg) => { const e = $('#err'); if (e) e.textContent = msg ? 'Too many wrong PINs. Enter the master password.' : ''; } });
-    });
-    $('#bio')?.addEventListener('click', async () => {
-      try { await V.unlockWithPasskey(); await afterUnlock(); } catch (e) { if (e.name !== 'NotAllowedError') $('#err').textContent = e.message; }
+      catch { await Dev.openClear(); const e = $('#err'); if (e) e.textContent = 'This device needs setting up again. Enter your recovery key.'; }
     });
   },
   recover() {
@@ -481,7 +461,7 @@ function pinSheet(intro = false) {
 }
 
 async function quickOpenOn() {
-  try { if (localStorage.getItem('myfyn.quickOff') === '1') return; if (!await Dev.openHas()) await Dev.openSave(V.dataKeyRaw()); UI.quick = true; } catch {}
+  try { localStorage.removeItem('myfyn.quickOff'); if (!await Dev.openHas()) await Dev.openSave(V.dataKeyRaw()); UI.quick = true; } catch {}
 }
 async function afterUnlock(first = false) {
   UI.noQuick = false;
@@ -490,7 +470,6 @@ async function afterUnlock(first = false) {
   applySettings(); setChrome(true); armIdle();
   await show(GM_BACK || 'home'); GM_BACK = '';
   if (first) toast('Your encrypted vault is ready');
-  if (!UI.quick && !Q.hasPin() && !Q.asked()) setTimeout(() => pinSheet(true), 3200);
   V.dailyBackup().then((f) => f && show(UI.screen === 'security' ? 'security' : UI.screen)).catch(() => {});
   // Check Gmail for new bills as soon as MyFin opens (only while the Gmail sign-in is still valid).
   if (G.connected()) G.checkInto(V).then((n) => { if (n) { toast(`${n} new from Gmail`); if (['home', 'inbox'].includes(UI.screen)) show(UI.screen, UI.params || {}, { push: false }); } }).catch(() => {});
@@ -505,6 +484,11 @@ const actions = {
     show('security');
   },
   'pin-set'() { pinSheet(); },
+  async forget() {
+    if (!await ask({ title: 'Forget this device?', text: 'MyFin will need your recovery key to open here again. Your data in OneDrive is not touched.', ok: 'Forget', danger: true })) return;
+    try { await V.flush(); } catch {}
+    await Dev.openClear(); await Dev.clear(); Q.clearPin(); UI.quick = false; UI.noQuick = true; V.lock();
+  },
   async 'pin-off'() { if (await ask({ title: 'Turn PIN off?', text: 'The master password (or Face ID) will be needed after each pause.', ok: 'Turn off', danger: true })) { Q.clearPin(); await Dev.clear(); toast('PIN is off'); show('security'); } },
   async backup() {
     try { await V.backupNow('manual'); toast('Backup saved'); show('security'); } catch (e) { toast(e.message); }

@@ -39,7 +39,7 @@ def main():
             ok('normal sign-in scope is unchanged (no Files.Read)', 'Files.Read' not in 'openid profile offline_access User.Read Files.ReadWrite.AppFolder'.split())
             # Microsoft sends us back signed in; pretend consent was granted and a refresh token exists
             A.goto(f'http://localhost:{PORT}/'); A.evaluate("localStorage.setItem('myfyn.gold','1'); localStorage.setItem('myfyn.rt','rt1')")
-            A.wait_for_selector('#pw', timeout=20000); A.fill('#pw', PW); A.click('#go'); A.wait_for_selector('#gget', timeout=20000)
+            A.wait_for_selector('#gget', timeout=20000)
             ok('returning from consent lands on Zakat', True)
             ok('after consent: Get amount button shown', A.locator('#gget').count() == 1)
             A.click('#gget'); A.wait_for_timeout(1200)

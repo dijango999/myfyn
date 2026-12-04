@@ -144,7 +144,7 @@ def main():
             A.click('.seg[data-key=numberFormat] button[data-v=indian]'); A.wait_for_timeout(1000)
 
             # ---------- lock / unlock
-            A.click('#lockBtn'); A.wait_for_selector('#pw')
+            A.evaluate("document.querySelector('#lockBtn').click()"); A.wait_for_selector('#pw')
             ok('lock clears the screen to the unlock page', A.is_visible('#pw') and A.is_hidden('#tabs'))
             A.fill('#pw', 'wrong password here'); A.click('#go'); A.wait_for_timeout(1500)
             ok('wrong master password is refused', 'Wrong master password' in A.inner_text('#err'))
@@ -161,7 +161,7 @@ def main():
             # A is now one version behind; it changes a different setting
             A.click('.seg[data-key=theme] button[data-v=light]'); A.wait_for_timeout(2000)
             ok('stale device merged instead of overwriting', 'Merged' in toast(A) or 'saved' in A.get_attribute('#status', 'class'), toast(A))
-            B.click('#lockBtn'); B.fill('#pw', PW); B.click('#go'); B.wait_for_selector('.hero', timeout=10000)
+            B.evaluate("document.querySelector('#lockBtn').click()"); B.fill('#pw', PW); B.click('#go'); B.wait_for_selector('.hero', timeout=10000)
             nav(B, 'settings'); B.wait_for_selector('#secondaryCurrency')
             ok('both devices\' changes survive the conflict', B.input_value('#secondaryCurrency') == 'USD' and B.get_attribute('.seg[data-key=theme] button[data-v=light]', 'aria-pressed') == 'true')
 
@@ -196,35 +196,29 @@ def main():
             ok('offline change is flagged as not saved', 'offline' in A.get_attribute('#status', 'class') or 'offline' in toast(A).lower(), A.inner_text('#status') + ' / ' + toast(A))
             ctxA.set_offline(False)
 
-            # ---------- recovery key unlock + new password
+            # ---------- a new device: set up once with the recovery key, then it opens straight away
             C, Cp = new_page(b, 'C', errors)
-            Cp.wait_for_selector('#rec', timeout=8000); Cp.click('#rec')
-            NEWPW = 'a brand new long passphrase 2026'
-            Cp.fill('#rk', RK.lower().replace('-', ' ')); Cp.fill('#np1', NEWPW); Cp.fill('#np2', NEWPW); Cp.click('#go')
-            Cp.wait_for_selector('.hero', timeout=15000)
-            ok('recovery key unlocks and sets a new password', Cp.is_visible('.hero'))
-            Cp.click('#lockBtn'); Cp.fill('#pw', PW); Cp.click('#go'); Cp.wait_for_timeout(1500)
-            ok('old password stops working after reset', 'Wrong master password' in Cp.inner_text('#err'))
-            Cp.fill('#pw', NEWPW); Cp.click('#go'); Cp.wait_for_selector('.hero', timeout=10000)
-            ok('new password works', Cp.is_visible('.hero'))
-
-            # ---------- change password from Security
-            nav(Cp, 'security'); Cp.wait_for_selector('[data-act=pw]'); Cp.click('[data-act=pw]')
-            Cp.fill('#cp', 'not it at all!!'); Cp.fill('#n1', PW); Cp.fill('#n2', PW); Cp.click('#do'); Cp.wait_for_timeout(1500)
-            ok('change password needs the current one', 'current master password is wrong' in Cp.inner_text('#perr'))
-            Cp.fill('#cp', NEWPW); Cp.click('#do'); Cp.wait_for_timeout(2500)
-            Cp.click('#lockBtn'); Cp.fill('#pw', PW); Cp.click('#go'); Cp.wait_for_selector('.hero', timeout=10000)
-            ok('changed password unlocks', Cp.is_visible('.hero'))
-            nav(Cp, 'security'); Cp.wait_for_selector('[data-act=lock]')
-            log = Cp.inner_text('main')
-            ok('security activity is logged', 'Master password changed' in log and 'Restored the backup' in log)
-            Cp.screenshot(path='/tmp/myfyn_security.png', full_page=True)
+            Cp.wait_for_selector('#pw', timeout=8000)
+            ok('a new device asks for the recovery key, not a password or PIN', 'Set up this device' in Cp.inner_text('main') and 'Recovery key' in Cp.inner_text('main') and not Cp.query_selector('#pinlock'))
+            Cp.fill('#pw', 'AAAA-BBBB-CCCC-DDDD-EEEE-FFFF-GGGG-HHHH-JJJJ-KKKK-LLLL-MMMM'); Cp.click('#go'); Cp.wait_for_timeout(1500)
+            ok('a wrong recovery key is refused', 'does not match' in Cp.inner_text('#err') and not Cp.is_visible('.hero'), Cp.inner_text('#err'))
+            Cp.fill('#pw', RK.lower().replace('-', ' ')); Cp.click('#go'); Cp.wait_for_selector('.hero', timeout=15000)
+            ok('the recovery key (any spacing or case) sets up the device', Cp.is_visible('.hero'))
+            Cp.reload(); Cp.wait_for_selector('.hero', timeout=15000)
+            ok('after that it opens straight away', Cp.is_visible('.hero') and not Cp.query_selector('#pw'))
+            ok('no lock button, no PIN prompt', not Cp.is_visible('#lockBtn') and not Cp.query_selector('#pinlock'))
+            nav(Cp, 'security'); Cp.wait_for_selector('[data-act=forget]'); t = Cp.inner_text('main'); top = t.split('Backups')[0]
+            ok('Security has no password, PIN or quick-open settings', 'master password' not in top.lower() and 'PIN' not in top and 'Quick open' not in top, top[:400])
+            ok('security activity is logged', 'Restored the backup' in t and 'recovery key' in t.lower())
+            Cp.click('[data-act=forget]'); Cp.wait_for_selector('[data-r="1"]'); Cp.click('[data-r="1"]'); Cp.wait_for_selector('#pw', timeout=10000)
+            Cp.reload(); Cp.wait_for_selector('#pw', timeout=15000)
+            ok('Forget this device: the recovery key is needed again', 'Set up this device' in Cp.inner_text('main'))
 
             # ---------- opening animation, light theme screenshot
             ctxI, I = new_page(b, 'I', errors, intro=True)
             I.wait_for_timeout(900); I.screenshot(path='/tmp/myfyn_intro.png')
             I.wait_for_selector('#pw', timeout=8000); I.wait_for_timeout(600)
-            ok('opening plays then shows unlock', I.is_visible('#pw') and 'gone' in I.get_attribute('#splash', 'class'))
+            ok('opening plays then shows device setup', I.is_visible('#pw') and 'gone' in I.get_attribute('#splash', 'class'))
             b.close()
     finally:
         srv.terminate()

@@ -74,7 +74,7 @@ def main():
             print(f'  largest encrypted file {sizes[0] / 1048576:.1f} MB, total data {sum(sizes) / 1048576:.1f} MB')
 
             # lock → unlock (includes Argon2id at 64 MB and decrypting every file)
-            A.click('#lockBtn'); A.wait_for_selector('#pw')
+            A.evaluate("document.querySelector('#lockBtn').click()"); A.wait_for_selector('#pw')
             A.fill('#pw', 'correct horse battery staple')
             t_unlock = timed(A, lambda: A.click('#go'), '.hero', 30000)
             print(f'  unlock + open home: {t_unlock:.0f} ms')

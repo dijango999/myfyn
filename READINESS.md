@@ -7,8 +7,9 @@ as the only record of the family's money.
 
 **Ready for daily use by you, with two conditions:**
 
-1. **Turn the PIN back on** (Security › Quick open › off, then set a PIN). Quick open is still on from v0.3.2:
-   anyone holding your unlocked phone can open MyFin. Security & cost check flags this until it is changed.
+1. **Keep the recovery key safe** (since v0.7.0 there is no master password or PIN: MyFin opens straight away on
+   devices it knows, and a new device is set up once with the recovery key). If every device forgets MyFin and the
+   recovery key is lost, the data cannot be opened by anyone.
 2. **Try each outside connection once on your real accounts** (list below). Gmail, My Gold and the family
    companion have only been tested against fake versions of Google and OneDrive.
 

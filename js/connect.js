@@ -107,10 +107,8 @@ export function install(K) {
     const notable = log.filter((e) => Date.parse(e.at) > since && ['unlock-recovery', 'restore', 'password-reset', 'recovery-replaced', 'passkey-removed'].includes(e.type));
     const extras = [AU.goldGranted() && 'My Gold (read files you own)', AU.familyGranted() && 'Family folder (read files shared with you)', G.connected() && 'Gmail (read-only, this session)'].filter(Boolean);
     const checks = [
-      quickOn ? ['warn', 'Quick open is on', 'MyFin opens on this device without a password or PIN. Anyone holding this unlocked phone can see your finances. Turn it off in Security once you are used to the app.']
-        : pinOn ? ['ok', 'PIN is on', 'The master password is needed on new devices; this device uses a 4-digit PIN.'] : ['ok', 'Master password needed', 'MyFin asks for the master password each time.'],
+      ['ok', 'Opens straight away on your devices', 'No password or PIN. The data in OneDrive stays encrypted; a new device needs the recovery key once. Keep the recovery key safe: it is the only way in if every device forgets MyFin.'],
       recDays > 180 ? ['warn', 'Check your recovery key', recDays > 9000 ? 'It has never been checked.' : `Last checked ${recDays} days ago. Without it, a forgotten password means the data is lost.`] : ['ok', 'Recovery key checked', `${recDays} days ago.`],
-      h.passkeys.length ? ['ok', `${h.passkeys.length} device${h.passkeys.length > 1 ? 's' : ''} with Face ID / Touch ID`, h.passkeys.map((p) => esc(p.device)).join(', ')] : ['warn', 'Face ID / Touch ID not set up', 'It is quicker and safer than typing the password in public.'],
       bkHours > 48 ? ['bad', 'Backups are behind', h.lastBackup ? `Last backup ${esc(ago(h.lastBackup))}.` : 'No backup yet.'] : ['ok', 'Backups are current', `${h.backups} kept, newest ${esc(ago(h.lastBackup))}. Copy one into your OneDrive Personal Vault once a month.`],
       V.damaged().length ? ['bad', 'Some data could not be opened', `${esc(V.damaged().join(', '))}: restore a backup from Security.`] : ['ok', 'All data opens and passes its checks', `${h.documents} encrypted documents.`],
       extras.length ? ['warn', 'Extra permissions on this device', `${extras.map(esc).join('; ')}. Disconnect what you no longer use in Connected services.`] : ['ok', 'No extra permissions', 'Only MyFin\'s own OneDrive folder.'],

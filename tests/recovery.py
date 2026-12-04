@@ -15,7 +15,7 @@ def flaky_graph(route):
 
 PW = 'correct horse battery staple'
 def relock(A):
-    A.click('#lockBtn'); A.wait_for_selector('#pw'); A.fill('#pw', PW); A.click('#go'); A.wait_for_selector('.hero', timeout=20000); A.wait_for_timeout(500)
+    A.evaluate("document.querySelector('#lockBtn').click()"); A.wait_for_selector('#pw'); A.fill('#pw', PW); A.click('#go'); A.wait_for_selector('.hero', timeout=20000); A.wait_for_timeout(500)
 def V(A, js): return A.evaluate(f"import('/js/store.js').then(V => {js})")
 
 def main():
@@ -76,17 +76,16 @@ def main():
             ok('a busy OneDrive (503) is retried until it accepts', e2 == '' and V(A, "V.settings().theme") == 'dark', e2)
             ctx.unroute('https://graph.microsoft.com/**'); ctx.route('https://graph.microsoft.com/**', flaky_graph)
 
-            # ---------- 4. keyring altered: password unlock fails safely, the recovery key still opens the vault
+            # ---------- 4. keyring altered: the old password lock fails safely, the recovery key still opens the vault
             kr = json.loads(FILES['keyring.json']['body']);
             kr['wraps']['password']['ct'] = 'A' + kr['wraps']['password']['ct'][1:] if kr['wraps']['password']['ct'][0] != 'A' else 'B' + kr['wraps']['password']['ct'][1:]
             FILES['keyring.json']['body'] = json.dumps(kr)
-            A.click('#lockBtn'); A.wait_for_selector('#pw'); A.reload(); A.wait_for_selector('#pw', timeout=20000)
+            A.evaluate("document.querySelector('#lockBtn').click()"); A.wait_for_selector('#pw')
+            A.evaluate("import('/js/device.js').then(D => D.openClear())"); A.reload(); A.wait_for_selector('#pw', timeout=20000)
             A.fill('#pw', PW); A.click('#go'); A.wait_for_timeout(2500)
-            ok('an altered password lock is refused, not crashed', 'Wrong master password' in A.inner_text('#err') and not A.is_visible('.hero'))
-            A.click('#rec'); A.wait_for_selector('#np1'); A.fill('#rk', RK); NEW = 'a brand new password 2026'; A.fill('#np1', NEW); A.fill('#np2', NEW); A.click('#go'); A.wait_for_selector('.hero', timeout=20000)
-            ok('the recovery key still opens the vault and sets a new password', A.is_visible('.hero') and 'ENBD Salary' in json.dumps(V(A, "V.records('accounts')")))
-            A.click('#lockBtn'); A.wait_for_selector('#pw'); A.fill('#pw', NEW); A.click('#go'); A.wait_for_selector('.hero', timeout=20000)
-            ok('the repaired password lock works', A.is_visible('.hero'))
+            ok('an altered password lock is refused, not crashed', 'Wrong master password' in A.inner_text('main') and not A.is_visible('.hero'), A.inner_text('main')[:300])
+            A.fill('#pw', RK); A.click('#go'); A.wait_for_selector('.hero', timeout=20000)
+            ok('the recovery key still opens the vault', A.is_visible('.hero') and 'ENBD Salary' in json.dumps(V(A, "V.records('accounts')")))
 
             # ---------- 5. backups are capped at 30
             for _ in range(33): V(A, "V.backupNow('manual')")
