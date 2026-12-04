@@ -1,12 +1,14 @@
 // Microsoft sign-in: OAuth 2.0 authorization code + PKCE, no library.
-// Tokens live in memory only. Nothing about the sign-in is written to browser storage except
-// the one-time PKCE verifier during the redirect (sessionStorage, deleted on return) and a
-// "has signed in before" flag that lets the app try a silent sign-in.
+// The access token lives in memory. Microsoft's refresh token is kept on this device (localStorage) so
+// opening the app does not bounce through Microsoft's login page each time. It only reaches this app's own
+// OneDrive folder, which holds encrypted files, and it is removed on sign-out. Microsoft ends it after about
+// a day for browser apps, and then one normal sign-in is needed.
 import { CONFIG } from './config.js';
 
 const SS_KEY = 'myfyn.pkce';
 const LS_SEEN = 'myfyn.seen';
 const LS_CLIENT = 'myfyn.clientId';
+const LS_RT = 'myfyn.rt';
 let tokens = null;           // { access, refresh, exp }
 let account = null;          // { name, username }
 let refreshing = null;
@@ -61,19 +63,27 @@ async function tokenRequest(fields) {
   const j = await r.json().catch(() => ({}));
   if (!r.ok || !j.access_token) throw new AuthError(j.error_description?.split('\r\n')[0] || 'Microsoft sign-in failed.', j.error || 'token');
   tokens = { access: j.access_token, refresh: j.refresh_token || tokens?.refresh, exp: Date.now() + ((j.expires_in || 3600) - 120) * 1000 };
+  if (tokens.refresh) ls.set(LS_RT, tokens.refresh);
   if (j.id_token) { try { const c = JSON.parse(atob(j.id_token.split('.')[1].replace(/-/g, '+').replace(/_/g, '/'))); account = { name: c.name || '', username: c.preferred_username || c.email || '' }; } catch {} }
+}
+
+/** Signs in again from the saved refresh token without leaving the page. Returns true, false (needs login) or 'offline'. */
+export async function restore() {
+  const rt = ls.get(LS_RT); if (!rt || tokens || !clientId()) return !!tokens;
+  try { await tokenRequest({ grant_type: 'refresh_token', refresh_token: rt }); ls.set(LS_SEEN, '1'); return true; }
+  catch (e) { if (e.code === 'offline') return 'offline'; ls.del(LS_RT); return false; }
 }
 
 /** A valid access token, refreshed in memory when needed. */
 export async function accessToken() {
   if (tokens?.access && tokens.exp > Date.now()) return tokens.access;
   if (!tokens?.refresh) throw new AuthError('Please sign in again.', 'expired');
-  refreshing ||= tokenRequest({ grant_type: 'refresh_token', refresh_token: tokens.refresh }).catch((e) => { tokens = null; throw e; }).finally(() => { refreshing = null; });
+  refreshing ||= tokenRequest({ grant_type: 'refresh_token', refresh_token: tokens.refresh }).catch((e) => { tokens = null; if (e.code !== 'offline') ls.del(LS_RT); throw e; }).finally(() => { refreshing = null; });
   await refreshing; return tokens.access;
 }
 
 export function signOut({ everywhere = false } = {}) {
-  tokens = null; account = null; ls.del(LS_SEEN);
+  tokens = null; account = null; ls.del(LS_SEEN); ls.del(LS_RT);
   if (everywhere) location.assign(`${CONFIG.authority}/logout?post_logout_redirect_uri=${encodeURIComponent(redirectUri())}`);
 }
 

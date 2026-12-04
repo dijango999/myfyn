@@ -10,8 +10,9 @@ no data, no keys, no secrets.
 A master password is turned into a key with Argon2id (libsodium, 64 MB). That key — and separately a
 recovery key and Face ID / Touch ID (WebAuthn PRF) — locks a random 256-bit data key. Every file is
 encrypted with AES-256-GCM before upload, under a random file name. Microsoft sign-in uses PKCE and asks only
-for `Files.ReadWrite.AppFolder`, so MyFyn cannot see the rest of your OneDrive. Sign-in tokens and keys live
-in memory only and are cleared when the app locks (5 minutes idle, or 1 minute in the background).
+for `Files.ReadWrite.AppFolder`, so MyFyn cannot see the rest of your OneDrive. Encryption keys live in memory
+only and are cleared when the app locks. Microsoft's refresh token is kept on the device so the app opens without a
+login bounce; it reaches only encrypted files and is removed on sign-out.
 Libraries are served from this site (no third-party scripts) under a strict Content Security Policy.
 
 See [SETUP.md](SETUP.md) for setup and recovery, and `tests/run.py` for the automated tests (synthetic data only).

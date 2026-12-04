@@ -524,6 +524,7 @@ async function start() {
   try { state = await A.handleRedirect(); }
   catch (e) { await intro({ full: true }); return show('welcome', { error: e.message }); }
   if (!A.clientId()) { await intro({ full: true }); return show('needClient'); }
+  if (!A.isSignedIn() && state !== 'silent-failed') { const r = await A.restore(); if (r === 'offline') { await intro({ full: true }); return show('welcome', { error: 'You are offline. Connect to the internet to open MyFin.' }); } }
   if (!A.isSignedIn()) {
     if (state !== 'silent-failed' && A.hasSignedInBefore()) { try { return await A.signIn({ silent: true }); } catch {} }
     await intro({ full: true }); return show('welcome');

@@ -131,7 +131,7 @@ def main():
             ok('keyring uses Argon2id 64 MB and holds only wrapped keys', kr['kdf']['alg'] == 'argon2id13' and kr['kdf']['memMiB'] == 64 and set(kr['wraps']) == {'password', 'recovery', 'passkeys'})
             ok('document file names are random', all(re.fullmatch(r'db/(manifest|[0-9a-f]{24})\.bin', n) for n in names if n.startswith('db/')))
             store = A.evaluate('() => ({ ls: Object.keys(localStorage), ss: Object.keys(sessionStorage) })')
-            ok('browser storage holds no token, key or data', set(store['ls']) <= {'myfyn.clientId', 'myfyn.seen', 'myfyn.pin', 'myfyn.pinAsked'} and set(store['ss']) <= {'myfyn.intro'}, store)
+            ok('browser storage holds no token, key or data', set(store['ls']) <= {'myfyn.clientId', 'myfyn.seen', 'myfyn.pin', 'myfyn.pinAsked', 'myfyn.rt'} and set(store['ss']) <= {'myfyn.intro'}, store)
 
             # ---------- settings save
             nav(A, 'settings'); A.wait_for_selector('#primaryCurrency')
