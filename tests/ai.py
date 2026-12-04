@@ -100,6 +100,21 @@ def main():
             ok('refresh gets the latest data without offering an app update', A.locator('[data-r="1"]').count() == 0 and A.get_attribute('#refreshBtn', 'aria-label') == 'Refresh data')
             nav(A, 'settings'); A.wait_for_selector('#updateApp'); A.click('#updateApp'); A.wait_for_selector('[data-r="0"]')
             ok('Update app lives in Settings', 'Update MyFin?' in A.inner_text('#sheet')); A.click('[data-r="0"]'); A.wait_for_timeout(500)
+            # Notification center
+            A.evaluate("""async () => { const V = await import('/js/store.js'); const c = Object.entries(V.records('categories')).find(([, x]) => x.name === 'Groceries')[0];
+              await V.mutate('budgets', r => { r.b1 = { category: c, amount: 30000, currency: 'AED' }; });
+              await V.mutate('inbox', r => { r.gx = { kind: 'receipt', merchant: 'Talabat', amount: 64.5, cur: 'AED', date: new Date().toISOString().slice(0, 10), status: 'done', src: 'gmail' }; }); }""")
+            A.click('.tab[data-go=activity]'); A.wait_for_timeout(300); A.click('.tab[data-go=home]'); A.wait_for_timeout(2000)
+            ok('bell shows a count of things needing attention', A.is_visible('#bellN') and int(A.inner_text('#bellN')) >= 3, A.inner_text('#bellN'))
+            A.click('#bellBtn'); A.wait_for_selector('#ntClose'); t = A.inner_text('#sheet')
+            ok('notifications list dues, overdue, over budget and a Gmail receipt not recorded', 'DEWA' in t and 'Overdue' in t and 'Over budget: Groceries' in t and 'Not in your records: Talabat' in t, t)
+            A.click('[data-n]:has-text("Over budget")'); A.wait_for_timeout(600)
+            ok('tapping one opens the right screen', 'Budget' in A.inner_text('main'))
+            # add your own: a new bill type
+            nav(A, 'bills'); A.click('#add'); A.wait_for_selector('#f-cat'); A.select_option('#f-cat', '__add'); A.fill('#f-cat-new', 'Maid salary')
+            ok('choice lists offer "Add your own"', A.is_visible('#f-cat-new'))
+            A.fill('#f-provider', 'Maria'); A.fill('#f-amount', '1500'); A.click('#fok'); A.wait_for_timeout(1200)
+            ok('the new type is saved and offered next time', 'Maid salary' in json.dumps(A.evaluate("import('/js/store.js').then(V => V.settings().customOpts)")) and 'Maid salary' in A.inner_text('main'), A.inner_text('main')[:300])
             A.click('#lockBtn'); A.wait_for_selector('#pw')
             ok('chat hidden and cleared when locked', not A.is_visible('#aiFab') and A.locator('.ai-msg.me').count() == 0)
             real = [e for e in errors if 'Failed to load resource' not in e]; ok('no script errors', not real, real[:3])

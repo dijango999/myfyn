@@ -266,3 +266,6 @@ button.row:hover { background: var(--surface-2); }
 .card.scan { padding: 14px 16px; margin: 6px 0 12px; display: grid; gap: 4px; border: 1px dashed color-mix(in srgb, var(--amber) 45%, var(--line)); }
 .scan-btns { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 6px; } .scan #scMsg { margin: 4px 0 0; } .scan #scMsg:empty { display: none; }
 .card.gmail-nudge { display: grid; gap: 8px; width: 100%; text-align: left; color: inherit; padding: 12px 16px; margin: 0 0 8px; } .gmail-nudge .btn-row { margin: 0; }
+.add-own { margin-top: 8px; }
+#bellBtn { position: relative; } #bellBtn .badge { position: absolute; top: 4px; right: 4px; min-width: 17px; height: 17px; padding: 0 4px; border-radius: 9px; background: var(--red, #ff5b5b); color: #fff; font-size: 10.5px; font-weight: 700; display: grid; place-items: center; line-height: 1; }
+#bellBtn .badge[hidden] { display: none; } .nt-h { margin: 16px 2px 8px; font-size: 13px; text-transform: uppercase; letter-spacing: .05em; color: var(--soft); }

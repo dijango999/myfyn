@@ -23,7 +23,7 @@
 <link rel="apple-touch-startup-image" href="icons/splash-828x1792.png" media="(device-width: 414px) and (device-height: 896px) and (-webkit-device-pixel-ratio: 2) and (orientation: portrait)">
 <link rel="apple-touch-startup-image" href="icons/splash-750x1334.png" media="(device-width: 375px) and (device-height: 667px) and (-webkit-device-pixel-ratio: 2) and (orientation: portrait)">
 <script src="js/boot.js"></script>
-<link rel="stylesheet" href="css/app.css?v=0.5.2">
+<link rel="stylesheet" href="css/app.css?v=0.6.0">
 </head>
 <body>
 <div class="splash" id="splash" aria-hidden="true">
@@ -38,6 +38,7 @@
     <div class="top-right">
       <span class="status" id="status" role="status" aria-live="polite"></span>
       <button class="icon-btn" id="refreshBtn" aria-label="Update app"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.6-5.9"/><path d="M20 4v5h-5"/></svg></button>
+      <button class="icon-btn" id="bellBtn" aria-label="Notifications" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15z"/><path d="M10 20.5a2 2 0 0 0 4 0"/></svg><span class="badge" id="bellN" hidden></span></button>
       <button class="icon-btn" id="eye" aria-label="Hide amounts" hidden>
         <svg viewBox="0 0 24 24"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>
       </button>
@@ -59,6 +60,6 @@
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
 <script src="vendor/gsap.min.js?v=3.15.1"></script>
-<script type="module" src="js/app.js?v=0.5.2"></script>
+<script type="module" src="js/app.js?v=0.6.0"></script>
 </body>
 </html>

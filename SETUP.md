@@ -52,6 +52,20 @@ MyFin can suggest bills and receipts from your Gmail. It needs a free Google cli
 
 MyFin reads the sender, subject and preview (and the email text when the preview has no amount), keeps only the amount, due date and sender, and never sends mail. The sign-in lasts about an hour; Google shows its consent screen each time you reconnect. While the app is in Testing mode Google may ask you to re-approve about every 7 days.
 
+Instead of pasting the client ID, you can keep it in a file in OneDrive › Apps › MyFyn whose name mentions Google and
+client (for example `MyFin Google Client ID.rtf`). MyFin reads it from there whenever you open Financial inbox.
+While the Gmail sign-in is valid (about an hour), MyFin checks Gmail when it opens and when you tap refresh.
+
+## Optional: Ask Gemini and Scan a bill
+
+1. Open https://aistudio.google.com/apikey and create an API key (free tier is enough for personal use).
+2. Save it in a text file named **MyFin Gemini API Key** in OneDrive › Apps › MyFyn (or paste it once in the chat panel).
+3. Tap the ✦ button at the bottom right to ask questions, or **Scan a bill** on Add transaction (camera, photo/PDF, paste).
+
+With "Include my numbers" on, each question is sent to Google Gemini with a summary of balances, spending, bills,
+budgets and the latest 80 transactions. Scanned bills are sent to Gemini to be read. With a free key, Google may use
+what you send to improve its products; turn the switch off, or use a paid key, if that matters to you.
+
 ## Optional: Family companion (for the person who runs the India household)
 
 They record what they spend on their own phone; it arrives in MyFin on their account. They never see your data.

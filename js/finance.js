@@ -13,7 +13,7 @@ const TYPE_ICON = { expense: '↗', income: '↙', transfer: '⇄', 'card-paymen
 const LINK_LABEL = (r) => ({ bill: `Bill · ${r.nick || r.provider}`, vehicle: `Vehicle · ${r.name}`, property: `Property · ${r.name}` }[r.kind]);
 export function install(ctx) {
   const { V, show, openSheet, closeSheet, toast, esc, ICON, ask, UI } = ctx;
-  let lifeBlock = null, dueBlock = null;
+  let lifeBlock = null, dueBlock = null, notifySrc = null;
   const F = { rates: null, country: 'all', month: M.todayISO().slice(0, 7), type: '', q: '', period: 1, draft: null };
 
   // ------------------------------------------------------------------ data
@@ -384,7 +384,7 @@ export function install(ctx) {
     ${fl.to ? `<div class="field"><label for="to">${esc(fl.to)}</label><select id="to">${acctOpts(D, fl.toF, t.toAccount)}${fl.newType ? newOpt(fl.newType) : ''}</select></div>
       <div class="field" id="newto-f" hidden><label for="newto">Name</label><input id="newto" autocomplete="off" placeholder="${t.type === 'company' ? 'e.g. Choppershoot claims' : 'e.g. Ali'}"></div>` : ''}
     <div class="field" id="toamt-f" ${a && b && a.currency !== b.currency ? '' : 'hidden'}><label for="toamt">Amount received${b ? ` (${esc(b.currency)})` : ''}</label><input id="toamt" inputmode="decimal" value="${t.toAmount != null && b ? M.toInput(t.toAmount, b.currency) : ''}"><span class="hint" id="ratehint"></span></div>
-    ${fl.cat ? `<div class="field"><label for="cat">Category</label><select id="cat">${catOpts(D, fl.cat, t.category)}</select></div>` : ''}
+    ${fl.cat ? `<div class="field"><label for="cat">Category</label><select id="cat">${catOpts(D, fl.cat, t.category)}<option value="__add">+ Add your own…</option></select><input id="catNew" class="add-own" autocomplete="off" placeholder="New category name" hidden></div>` : ''}
     ${t.type === 'loan-payment' ? `<div class="grid2"><div class="field"><label for="prin">Principal</label><input id="prin" inputmode="decimal" value="${t.principal != null ? M.toInput(t.principal, cur) : ''}"></div><div class="field"><label for="int">Interest</label><input id="int" inputmode="decimal" value="${t.interest != null ? M.toInput(t.interest, cur) : ''}"></div></div><p class="small" id="splithint"></p>` : ''}
     <div class="grid2"><div class="field"><label for="date">Date</label><input id="date" type="date" value="${esc(t.date)}"></div>
     ${['transfer', 'card-payment', 'loan-payment', 'lend'].includes(t.type) ? `<div class="field"><label for="fee">Fee (${esc(cur)})</label><input id="fee" inputmode="decimal" value="${t.fee ? M.toInput(t.fee, cur) : ''}" placeholder="0.00"></div>` : `<div class="field"><label for="country">Country</label><select id="country">${Object.entries(COUNTRIES).map(([k, l]) => opt(k, l, t.country || a?.country)).join('')}</select></div>`}</div>
@@ -425,6 +425,7 @@ export function install(ctx) {
       if (a && $('#country') && !p.id) $('#country').value = a.country || 'AE';
     };
     root.querySelectorAll('select, #amt, #toamt').forEach((el) => el.addEventListener('input', upd)); upd();
+    $('#cat')?.addEventListener('change', () => { $('#catNew').hidden = $('#cat').value !== '__add'; if (!$('#catNew').hidden) $('#catNew').focus(); });
     // ---- Scan a bill (Gemini reads it; nothing is saved until you tap Save)
     const msg = (m, bad) => { const e = $('#scMsg'); if (e) { e.textContent = m; e.classList.toggle('err', !!bad); } };
     async function scan(getSrc) {
@@ -493,6 +494,11 @@ export function install(ctx) {
         const b = acc[to];
         if (a && b && a.currency !== b.currency) { const y = M.toMinor($('#toamt').value, b.currency); if (Number.isNaN(y)) return err(`Enter the amount received in ${b.currency}.`); t.toAmount = y; }
         if ($('#cat')) t.category = $('#cat').value;
+        if (t.category === '__add') {
+          const name = $('#catNew').value.trim(), kind = FLOW[type].cat === 'income' ? 'income' : 'expense'; if (!name) return err('Type the new category name.');
+          const hit = Object.entries(V.records('categories')).find(([, c]) => c.name.toLowerCase() === name.toLowerCase() && c.kind === kind);
+          if (hit) t.category = hit[0]; else { const cid = `c${Date.now().toString(36)}`; await V.mutate('categories', (r) => { r[cid] = { name, kind }; }); t.category = cid; }
+        }
         if ($('#fee')) { const f = $('#fee').value ? M.toMinor($('#fee').value, cur) : 0; if (Number.isNaN(f)) return err('Check the fee.'); if (f) t.fee = f; }
         if ($('#prin')) { const pr = M.toMinor($('#prin').value || '0', cur), it = M.toMinor($('#int').value || '0', cur); if (Number.isNaN(pr) || Number.isNaN(it)) return err('Check principal and interest.'); t.principal = pr; t.interest = it; }
         t.country = $('#country')?.value || a?.country;
@@ -554,7 +560,7 @@ export function install(ctx) {
     const mv = (d) => { let [y, m] = F.month.split('-').map(Number); m += d; if (m === 0) { m = 12; y--; } if (m === 13) { m = 1; y++; } F.month = `${y}-${String(m).padStart(2, '0')}`; show('activity'); };
     root.querySelector('#prev').addEventListener('click', () => mv(-1)); root.querySelector('#next').addEventListener('click', () => mv(1));
     root.querySelector('#tf').addEventListener('click', (e) => { const c = e.target.closest('[data-t]'); if (c) { F.type = c.dataset.t; show('activity'); } });
-    let qt; root.querySelector('#q').addEventListener('input', (e) => { clearTimeout(qt); qt = setTimeout(async () => { F.q = e.target.value; await show('activity'); const q = document.querySelector('#q'); q.focus(); q.setSelectionRange(q.value.length, q.value.length); }, 350); });
+    let qt; root.querySelector('#q').addEventListener('input', (e) => { clearTimeout(qt); qt = setTimeout(async () => { if (!e.target.isConnected) return; F.q = e.target.value; await show('activity', {}, { push: false }); const q = document.querySelector('#q'); q.focus(); q.setSelectionRange(q.value.length, q.value.length); }, 350); });
     bindTxRows(root);
   };
 
@@ -687,5 +693,5 @@ export function install(ctx) {
     root.querySelectorAll('[data-add]').forEach((b) => b.addEventListener('click', () => sheet(null, b.dataset.add)));
   };
 
-  return { screens: S, binds: B, refreshRates: () => { F.rates = null; }, api: { saveTx, saveTxBatch, load, ready, catName, setLifeBlock: (f) => { lifeBlock = f; }, setDueBlock: (f) => { dueBlock = f; } } };
+  return { screens: S, binds: B, refreshRates: () => { F.rates = null; }, api: { saveTx, saveTxBatch, load, ready, catName, setLifeBlock: (f) => { lifeBlock = f; }, setDueBlock: (f) => { dueBlock = f; }, setNotify: (f) => { notifySrc = f; }, notifications: () => { try { const D = load(); return notifySrc ? notifySrc(D, catName) : []; } catch { return []; } } } };
 }

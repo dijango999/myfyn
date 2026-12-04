@@ -73,6 +73,35 @@ export function install(ctx, fin) {
     return out.sort((a, b) => (a.date < b.date ? -1 : 1));
   }
   const dueRow = (u) => `<button class="row" data-due="${u.screen}" data-id="${esc(u.id)}"><span class="ic ${tone(u.date)}">${ICON.history}</span><span><b>${esc(u.label)}</b><span class="s">${esc(when(u.date))}${u.auto ? ' · autopay' : ''}${u.est ? ' · estimate' : ''}</span></span><span class="end">${u.amount ? money(u.amount, u.cur) : ''}</span></button>`;
+  // Notification center: what is due, budgets over their limit, and things that don't add up.
+  fin.setNotify((D, catName) => {
+    const out = [], month = today().slice(0, 7);
+    for (const u of dueItems(D)) {
+      const n = daysTo(u.date); if (n > 7) continue;
+      out.push({ tone: n < 0 ? 'bad' : n <= 2 ? 'warn' : 'info', group: 'Due', title: `${u.label}${u.amount ? ` · ${M.fmt(u.amount, u.cur)}` : ''}`, text: n < 0 ? `Overdue since ${when(u.date)}` : `Due ${when(u.date)}${u.auto ? ' · autopay' : ''}`, go: u.screen, params: { id: u.id } });
+    }
+    for (const c of L.upcoming(D.acc, D.bal, today(), 7)) out.push({ tone: daysTo(c.date) <= 2 ? 'warn' : 'info', group: 'Due', title: `${c.label} · ${M.fmt(c.amount, c.currency)}`, text: `Due ${when(c.date)}`, go: 'account', params: { id: c.account } });
+    for (const b of L.budgetUse(V.records('budgets'), D.tx, month, { latest: D.rates, catName: catName(D) })) {
+      if (b.pct <= 0.85) continue;
+      const name = b.budget.category ? catName(D)(b.budget.category) : 'All spending';
+      out.push({ tone: b.pct > 1 ? 'bad' : 'warn', group: 'Spending', title: b.pct > 1 ? `Over budget: ${name}` : `Close to budget: ${name}`, text: `${M.fmt(b.spent, b.budget.currency)} of ${M.fmt(b.budget.amount, b.budget.currency)} this month (${Math.round(b.pct * 100)}%)`, go: 'plan' });
+    }
+    // Mismatches: a receipt in Gmail with no matching transaction (same amount within 3 days)
+    const near = (x) => D.tx.some((t) => t.type !== 'income' && Math.abs(L.daysBetween(t.date, x.date || t.date)) <= 3 && x.cur === t.currency && Math.abs(t.amount - Math.round(x.amount * 10 ** M.dp(x.cur))) <= 1);
+    for (const x of Object.values(V.records('inbox'))) {
+      if (x.kind !== 'receipt' || x.amount == null || !x.cur || x.status === 'skip' || daysTo(x.date || today()) < -45) continue;
+      if (!near(x)) out.push({ tone: 'warn', group: 'Mismatch', title: `Not in your records: ${x.merchant} · ${M.fmt(Math.round(x.amount * 10 ** M.dp(x.cur)), x.cur)}`, text: `Gmail receipt from ${x.date || 'recently'} has no matching transaction`, go: 'inbox' });
+    }
+    for (const [id, a] of Object.entries(D.acc)) {
+      if (a.archived || !['bank', 'cash', 'wallet', 'savings'].includes(a.type) || (D.bal[id] || 0) >= 0) continue;
+      out.push({ tone: 'bad', group: 'Mismatch', title: `${a.name} is below zero`, text: `${M.fmt(D.bal[id], a.currency)}: a deposit or transfer may be missing`, go: 'account', params: { id } });
+    }
+    const fresh = Object.values(V.records('inbox')).filter((x) => x.status === 'new').length;
+    if (fresh) out.push({ tone: 'info', group: 'Gmail', title: `${fresh} new from Gmail`, text: 'Bills and receipts to review', go: 'inbox' });
+    if (V.damaged().length) out.push({ tone: 'bad', group: 'Mismatch', title: 'Some data could not be opened', text: 'Restore a backup in Security', go: 'health' });
+    const rank = { bad: 0, warn: 1, info: 2 };
+    return out.sort((a, b) => rank[a.tone] - rank[b.tone]);
+  });
   // Home: everything to pay in the next 30 days (bills, renewals, fees, card payments, EMIs), in one figure.
   fin.setDueBlock((D, cards = []) => {
     const list = [];
@@ -191,7 +220,7 @@ export function install(ctx, fin) {
         } else {
           const a = D.acc[o.acct]; const amt = M.toMinor(String(o.amount ?? ''), a.currency);
           if (Number.isNaN(amt) || amt <= 0) throw new Error(`Enter the amount in ${a.currency}.`);
-          await fin.saveTx({ type: 'expense', date: o.date, account: o.acct, amount: amt, currency: a.currency, category: await catId(BILL_CATS[b.cat]?.[1] || 'Household'), merchant: b.provider, notes: b.nick || '', country: b.country, link: id });
+          await fin.saveTx({ type: 'expense', date: o.date, account: o.acct, amount: amt, currency: a.currency, category: await catId(BILL_CATS[b.cat]?.[1] || (b.cat && !BILL_CATS[b.cat] && b.cat !== 'other' ? b.cat : 'Household')), merchant: b.provider, notes: b.nick || '', country: b.country, link: id });
           paidAmt = amt; paidCur = a.currency;
         }
         const p = { lastPaid: paidDate, lastAmount: paidAmt, lastCur: paidCur };
@@ -218,7 +247,7 @@ export function install(ctx, fin) {
     <div class="btn-row"><button class="btn primary wide" id="add">${ICON.plus} Add bill or subscription</button></div>
     ${others.length ? `<h2>Other dates</h2><div class="card list">${others.map(dueRow).join('')}</div>` : ''}
     ${chipRow('grp', [['all', 'All'], ['sub', 'Subs'], ['util', 'Utilities'], ['ren', 'Renewals']], UIs.grp)}
-    ${shown.length ? `<div class="card list">${shown.map((b) => `<button class="row" data-due="bill" data-id="${esc(b.id)}" ${b.status === 'cancelled' ? 'style="opacity:.55"' : ''}><span class="ic ${b.status === 'cancelled' ? '' : b.due ? tone(b.due) : ''}">${ICON.history}</span><span><b>${esc(b.nick || b.provider)}</b><span class="s">${esc(BILL_CATS[b.cat]?.[0] || '')} · ${b.status === 'cancelled' ? 'Cancelled' : esc(when(b.due))}${b.autopay ? ' · autopay' : ''}${b.fixed === false ? ' · estimate' : ''}${b.status === 'trial' ? ' · trial' : ''}</span></span><span class="end">${b.amount ? money(b.amount, b.cur) : ''}</span></button>`).join('')}</div>` : '<div class="card"><p class="small">Nothing here yet. Add the bills you pay, even ones you pay automatically, to see what is due and what it costs each month.</p></div>'}
+    ${shown.length ? `<div class="card list">${shown.map((b) => `<button class="row" data-due="bill" data-id="${esc(b.id)}" ${b.status === 'cancelled' ? 'style="opacity:.55"' : ''}><span class="ic ${b.status === 'cancelled' ? '' : b.due ? tone(b.due) : ''}">${ICON.history}</span><span><b>${esc(b.nick || b.provider)}</b><span class="s">${esc(BILL_CATS[b.cat]?.[0] || b.cat || '')} · ${b.status === 'cancelled' ? 'Cancelled' : esc(when(b.due))}${b.autopay ? ' · autopay' : ''}${b.fixed === false ? ' · estimate' : ''}${b.status === 'trial' ? ' · trial' : ''}</span></span><span class="end">${b.amount ? money(b.amount, b.cur) : ''}</span></button>`).join('')}</div>` : '<div class="card"><p class="small">Nothing here yet. Add the bills you pay, even ones you pay automatically, to see what is due and what it costs each month.</p></div>'}
     ${sug.length ? `<h2>Looks like a regular payment</h2><div class="card list">${sug.map((s, i) => `<button class="row" data-sug="${i}"><span class="ic">${ICON.spark}</span><span><b>${esc(s.merchant)}</b><span class="s">${s.cycle === 1 ? 'Monthly' : s.cycle === 3 ? 'Every 3 months' : 'Yearly'} · tap to add as a bill</span></span><span class="end">${money(s.amount, s.cur)}</span></button>`).join('')}</div><p class="small">Found from your own transactions. It only suggests; nothing is added until you save it.</p>` : ''}`;
   };
   B.bills = (root) => {
@@ -232,7 +261,7 @@ export function install(ctx, fin) {
     await fin.ready(); const D = fin.load(), b = get(id);
     if (!b) return '<p class="pad">That bill no longer exists.</p>';
     const hist = linked(D, id).slice(0, 40), prop = b.link ? get(b.link) : null;
-    return `${crumb('Bills')}<h1>${esc(b.nick || b.provider)}</h1><p class="lead">${esc([b.provider !== b.nick ? b.provider : '', BILL_CATS[b.cat]?.[0], b.country === 'IN' ? 'India' : b.country === 'AE' ? 'UAE' : '', prop ? prop.name : ''].filter(Boolean).join(' · '))}</p>
+    return `${crumb('Bills')}<h1>${esc(b.nick || b.provider)}</h1><p class="lead">${esc([b.provider !== b.nick ? b.provider : '', BILL_CATS[b.cat]?.[0] || b.cat, b.country === 'IN' ? 'India' : b.country === 'AE' ? 'UAE' : '', prop ? prop.name : ''].filter(Boolean).join(' · '))}</p>
     <div class="hero"><small>${b.status === 'cancelled' ? 'Cancelled' : b.status === 'trial' ? 'Free trial' : 'Next payment'}</small><span class="big amt">${b.amount ? M.fmtHTML(b.amount, b.cur) : '—'}</span><span class="pill">${esc(b.status === 'cancelled' ? (b.notes || '') : when(b.status === 'trial' && b.trialEnd ? b.trialEnd : b.due))}${b.fixed === false ? ' · estimate' : ''}</span></div>
     <div class="acts3"><button class="btn primary" id="paid">Mark paid</button><button class="btn" id="edit">Edit</button><button class="btn" id="tog">${b.status === 'cancelled' ? 'Resume' : 'Cancel'}</button></div>
     <div class="card">

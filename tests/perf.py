@@ -86,9 +86,9 @@ def main():
             marks['accounts'] = timed(A, lambda: A.click('.tab[data-go=accounts]'), '#add')
             marks['home'] = timed(A, lambda: A.click('.tab[data-go=home]'), '.hero')
             A.click('.tab[data-go=more]'); A.wait_for_selector('.row[data-go=reports]')
-            marks['reports'] = timed(A, lambda: A.click('.row[data-go=reports]'), 'main h1')
+            A.evaluate("document.querySelector('.row[data-go=reports]').scrollIntoView({ block: 'center' })"); marks['reports'] = timed(A, lambda: A.click('.row[data-go=reports]'), 'main h1')
             A.click('.tab[data-go=more]'); A.wait_for_selector('.row[data-go=bills]')
-            marks['bills'] = timed(A, lambda: A.click('.row[data-go=bills]'), '#add')
+            A.evaluate("document.querySelector('.row[data-go=bills]').scrollIntoView({ block: 'center' })"); marks['bills'] = timed(A, lambda: A.click('.row[data-go=bills]'), '#add')
             for k, v in marks.items(): print(f'  {k}: {v:.0f} ms')
             ok('every main screen opens in under 3 s', all(v < 3000 for v in marks.values()), marks)
             # saving one transaction rewrites only its year file

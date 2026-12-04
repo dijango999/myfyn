@@ -21,7 +21,7 @@ const recoveryHint = () => V.keyring()?.recoveryHint || DEFAULT_HINT;
 const $ = (s, el = document) => el.querySelector(s);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const view = $('#view');
-const UI = { screen: null, settings: null, health: null, busy: false };
+const UI = { screen: null, settings: null, health: null, busy: false, seq: 0 };
 const ICON = {
   shield: '<svg viewBox="0 0 24 24"><path d="M12 3 4.5 6v6c0 4.5 3.2 7.8 7.5 9 4.3-1.2 7.5-4.5 7.5-9V6z"/><path d="m9 12 2 2 4-4"/></svg>',
   key: '<svg viewBox="0 0 24 24"><circle cx="8" cy="15" r="4"/><path d="m10.8 12.2 8.2-8.2M17 6l2 2M15 8l2 2"/></svg>',
@@ -92,12 +92,29 @@ function setChrome(unlocked) {
   $('#tabs').hidden = !unlocked; $('#lockBtn').hidden = !unlocked; $('#eye').hidden = !unlocked;
   $('#refreshBtn').setAttribute('aria-label', unlocked ? 'Refresh data' : 'Update app'); $('#refreshBtn').title = unlocked ? 'Get the latest data from OneDrive' : 'Update the app';
   AI?.setVisible(unlocked);
+  $('#bellBtn').hidden = !unlocked; if (unlocked) updateBell();
   if (!unlocked) document.body.classList.remove('hide-amounts');
 }
 // Wide screens list every section in the sidebar (hidden on phones, where More holds them).
 $('#tabs').insertAdjacentHTML('beforeend', SEC.SECTIONS.map(([g, items]) => `<div class="side-h">${esc(g)}</div>${items.map(([k, label]) => `<button class="tab side" data-go="${k}">${SEC.ICONS[k]}<span>${esc(label)}</span></button>`).join('')}`).join(''));
 document.querySelectorAll('.tab').forEach((t) => t.addEventListener('click', () => show(t.dataset.go)));
 $('#lockBtn').addEventListener('click', () => { if (UI.quick) { UI.noQuick = true; V.lock(); } else autoLock(); });
+// Notification center: dues, budgets and mismatches, worked out from your data each time a screen opens.
+function updateBell() {
+  if (!V.isUnlocked()) return;
+  const n = FIN.api.notifications().filter((x) => x.tone !== 'info').length, b = $('#bellN');
+  b.hidden = !n; b.textContent = n > 9 ? '9+' : String(n);
+  $('#bellBtn').setAttribute('aria-label', n ? `Notifications, ${n} need attention` : 'Notifications');
+}
+$('#bellBtn').addEventListener('click', () => {
+  const list = FIN.api.notifications(), groups = [...new Set(list.map((x) => x.group))];
+  openSheet(`<h2>Notifications</h2>${list.length ? groups.map((g) => `<h3 class="nt-h">${esc(g)}</h3><div class="card list">${list.map((x, i) => x.group === g ? `<button class="row" data-n="${i}"><span class="ic ${x.tone === 'info' ? '' : x.tone}">${x.tone === 'bad' ? '!' : x.tone === 'warn' ? '•' : 'i'}</span><span><b>${esc(x.title)}</b><span class="s">${esc(x.text)}</span></span><span class="end">${ICON.chev}</span></button>` : '').join('')}</div>`).join('')
+    : '<p class="lead">All clear. Nothing due in the next 7 days, no budget over its limit, nothing that doesn\'t add up.</p>'}<div class="btn-row"><button class="btn wide" id="ntClose">Close</button></div>`, (b) => {
+    b.querySelector('#ntClose').addEventListener('click', closeSheet);
+    b.querySelectorAll('[data-n]').forEach((r) => r.addEventListener('click', () => { const x = list[+r.dataset.n]; closeSheet(); show(x.go, x.params || {}); }));
+  });
+});
+
 // Refresh = get the latest data from OneDrive (and today's rates). Updating the app itself is in Settings.
 // Before unlocking there is no data to refresh, so the same button offers the app update (in case a broken version
 // stops you unlocking).
@@ -158,14 +175,15 @@ const TAB_OF = { account: 'accounts', 'acct-edit': 'accounts', loan: 'accounts',
 async function show(name, params = {}, { push = true } = {}) {
   if (push && UI.screen && UI.screen !== name) HISTORY.push([UI.screen, UI.params]);
   if (HISTORY.length > 30) HISTORY.shift();
-  UI.screen = name; UI.params = params;
+  UI.screen = name; UI.params = params; const seq = ++UI.seq;
+  clearTimeout(UI.bellT); UI.bellT = setTimeout(() => (window.requestIdleCallback || setTimeout)(updateBell), 600);
   const tab = TAB_OF[name] || name;
   const sec = SEC.PARENT[name] || name;
   document.querySelectorAll('.tab').forEach((t) => { if (t.classList.contains('side') ? t.dataset.go === sec : t.dataset.go === tab) t.setAttribute('aria-current', 'page'); else t.removeAttribute('aria-current'); });
   let html;
   try { html = await (SCREENS[name] || FIN.screens[name] || LIFE.screens[name])(params); }
   catch (e) { html = `<div class="card"><b class="bad">Couldn't open this screen</b><p class="small">${esc(e.message)}</p></div>`; }
-  if (UI.screen !== name) return; // a newer navigation won
+  if (seq !== UI.seq) return; // a newer navigation won
   view.innerHTML = html;
   view.querySelectorAll('.btn, button.row, .seg button, .chip, .tile, .link, .bud').forEach(press);
   if (BIND[name]) BIND[name](params); else (FIN.binds[name] || LIFE.binds[name])?.(view, params);
