@@ -10,15 +10,12 @@ export function intro() {
   if (seen || !motionOK()) { splash.classList.add('gone'); return Promise.resolve(); }
   const G = g();
   return new Promise((resolve) => {
-    G.set('#ring', { strokeDashoffset: 100 }); G.set('#rise', { strokeDashoffset: 100 }); G.set('#dot', { scale: 0, svgOrigin: '84 44' });
-    G.set('#word span', { yPercent: 115 }); G.set('#tagline', { opacity: 0, y: 8 }); G.set('.mark', { scale: 0.6, opacity: 0 });
+        G.set('#word span', { yPercent: 115 }); G.set('#tagline', { opacity: 0, y: 8 }); G.set('.mark', { scale: 0.6, opacity: 0 });
     G.set('#app', { opacity: 0 });
     const done = () => { splash.classList.add('gone'); G.set(splash, { clearProps: 'all' }); resolve(); };
     const tl = G.timeline({ onComplete: done })
       .to('.mark', { scale: 1, opacity: 1, duration: 0.55, ease: 'back.out(2)' })
-      .to('#ring', { strokeDashoffset: 0, duration: 0.9, ease: 'power2.inOut' }, 0.1)
-      .to('#rise', { strokeDashoffset: 0, duration: 0.55, ease: 'power2.out' }, 0.45)
-      .to('#dot', { scale: 1, duration: 0.45, ease: 'back.out(3)' }, 0.9)
+      .to('.mark', { filter: 'drop-shadow(0 10px 60px rgba(255,122,31,.9))', duration: 0.5, yoyo: true, repeat: 1, ease: 'sine.inOut' }, 0.5)
       .to('#word span', { yPercent: 0, duration: 0.6, stagger: 0.05, ease: 'power4.out' }, 0.55)
       .to('#tagline', { opacity: 1, y: 0, duration: 0.5, ease: 'power2.out' }, 0.85)
       .to(splash, { clipPath: 'circle(0% at 50% 42%)', duration: 0.75, ease: 'power3.inOut' }, 1.65)

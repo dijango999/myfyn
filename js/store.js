@@ -28,6 +28,7 @@ export const isUnlocked = () => !!S.dk;
 export const keyring = () => S.keyring;
 export const hasUnsaved = () => S.dirty.size > 0;
 export const damaged = () => [...S.damaged];
+export const docNames = () => [...S.docs.keys()];
 
 // ------------------------------------------------------------------ keyring
 export async function loadKeyring() {
@@ -119,6 +120,11 @@ export async function replaceRecoveryKey(recoveryKey) {
   await needUnlocked();
   await saveKeyring({ ...S.keyring, recoveryConfirmed: now(), wraps: { ...S.keyring.wraps, recovery: await C.wrap(await C.recoveryKek(recoveryKey), S.dk.raw, 'myfyn:dk:recovery') } });
   await log('recovery-replaced', 'New recovery key created; the old one no longer works');
+}
+/** A reminder of WHERE the recovery key is kept (shown before unlocking, so never the key itself). */
+export async function setRecoveryHint(text) {
+  await needUnlocked();
+  await saveKeyring({ ...S.keyring, recoveryHint: String(text || '').slice(0, 140) || null });
 }
 export async function verifyRecoveryKey(recoveryKey) {
   await needUnlocked();

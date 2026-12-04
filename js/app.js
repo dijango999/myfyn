@@ -4,6 +4,11 @@ import * as A from './auth.js';
 import * as V from './store.js';
 import * as C from './crypto.js';
 import { intro, press, enter, toastIn, sheetIn, sheetOut, motionOK } from './motion.js';
+import * as M from './money.js';
+import { install as installFinance } from './finance.js';
+
+const DEFAULT_HINT = 'Check your Gmail for the email "MyFin Recovery Code".';
+const recoveryHint = () => V.keyring()?.recoveryHint || DEFAULT_HINT;
 
 const $ = (s, el = document) => el.querySelector(s);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -45,7 +50,7 @@ V.on((type, d) => {
     if (d.state === 'saved') setTimeout(() => { if (statusEl.classList.contains('saved')) statusEl.classList.remove('show'); }, 2200);
   }
   if (type === 'merged') toast('Merged with a newer copy from another device');
-  if (type === 'locked') { setChrome(false); show('unlock'); }
+  if (type === 'locked') { HISTORY.length = 0; setChrome(false); show('unlock', {}, { push: false }); }
 });
 statusEl.addEventListener('click', async () => {
   if (!V.hasUnsaved()) return;
@@ -92,6 +97,7 @@ function applySettings() {
   const p = UI.settings || {};
   if (p.theme && p.theme !== 'system') document.documentElement.dataset.theme = p.theme; else delete document.documentElement.dataset.theme;
   document.body.classList.toggle('hide-amounts', !!p.hideAmounts);
+  M.setNumberFormat(p.numberFormat);
 }
 
 // ------------------------------------------------------------------ inactivity lock
@@ -105,15 +111,29 @@ document.addEventListener('visibilitychange', () => {
 });
 
 // ------------------------------------------------------------------ screens
-async function show(name, params = {}) {
-  UI.screen = name;
-  document.querySelectorAll('.tab').forEach((t) => { if (t.dataset.go === name) t.setAttribute('aria-current', 'page'); else t.removeAttribute('aria-current'); });
-  const html = await SCREENS[name](params);
+const HISTORY = [];
+const TAB_OF = { account: 'accounts', 'acct-edit': 'accounts', loan: 'accounts', plan: 'more', reports: 'more', categories: 'more', security: 'more', settings: 'more' };
+async function show(name, params = {}, { push = true } = {}) {
+  if (push && UI.screen && UI.screen !== name) HISTORY.push([UI.screen, UI.params]);
+  if (HISTORY.length > 30) HISTORY.shift();
+  UI.screen = name; UI.params = params;
+  const tab = TAB_OF[name] || name;
+  document.querySelectorAll('.tab').forEach((t) => { if (t.dataset.go === tab) t.setAttribute('aria-current', 'page'); else t.removeAttribute('aria-current'); });
+  let html;
+  try { html = await (SCREENS[name] || FIN.screens[name])(params); }
+  catch (e) { html = `<div class="card"><b class="bad">Couldn't open this screen</b><p class="small">${esc(e.message)}</p></div>`; }
+  if (UI.screen !== name) return; // a newer navigation won
   view.innerHTML = html;
-  view.querySelectorAll('.btn, button.row, .seg button').forEach(press);
-  BIND[name]?.(params);
+  view.querySelectorAll('.btn, button.row, .seg button, .chip, .tile, .link, .bud').forEach(press);
+  if (BIND[name]) BIND[name](params); else FIN.binds[name]?.(view, params);
   enter(view);
   scrollTo({ top: 0 });
+}
+function back() { const prev = HISTORY.pop(); if (prev) show(prev[0], prev[1], { push: false }); else show('home', {}, { push: false }); }
+function roll(el) {
+  if (!el || !motionOK()) return;
+  const target = +el.dataset.roll, cur = el.dataset.cur, o = { v: 0 };
+  window.gsap.to(o, { v: target, duration: 1.4, ease: 'power3.out', onUpdate: () => { el.innerHTML = M.fmtHTML(Math.round(o.v), cur); } });
 }
 
 const passwordRules = (pw) => {
@@ -133,7 +153,7 @@ const SCREENS = {
   welcome: ({ error } = {}) => `
     <div class="center">
       <svg viewBox="0 0 120 120" width="76" height="76" aria-hidden="true"><circle cx="60" cy="60" r="46" class="b-ring"/><path d="M36 72 L52 56 L64 66 L84 44" class="b-rise"/></svg>
-      <h1 style="margin:0">Your money. Clear.</h1>
+      <h1 style="margin:0">Your money. In focus.</h1>
       <p class="lead" style="margin:0 auto">Everything is encrypted on this device before it reaches your OneDrive. Microsoft can't read it, and neither can anyone else.</p>
       <p class="err">${esc(error || '')}</p>
       <button class="btn primary wide" id="signin" style="max-width:340px">Sign in with Microsoft</button>
@@ -179,44 +199,18 @@ const SCREENS = {
     ${bio ? `<div class="btn-row"><button class="btn gold wide" id="bio">${ICON.face} Unlock with ${C.bioName()}</button></div>` : ''}
     <div class="field"><label for="pw">Master password</label><input id="pw" type="password" autocomplete="current-password"></div>
     <p class="err" id="err"></p>
-    <div class="btn-row"><button class="btn primary wide" id="go">Unlock</button><button class="btn wide" id="rec">Use recovery key</button></div>`;
+    <div class="btn-row"><button class="btn primary wide" id="go">Unlock</button><button class="btn wide" id="rec">Forgot it? Use recovery key</button></div>`;
   },
 
   recover: () => `
     <h1>Unlock with your recovery key</h1>
     <p class="lead">Enter the 12 groups of 4 characters. You'll then choose a new master password.</p>
+    <div class="hintbox">${ICON.key}<span><b>Where is it?</b> ${esc(recoveryHint())}</span></div>
     <div class="field"><label for="rk">Recovery key</label><input id="rk" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="XXXX-XXXX-…" style="font:600 16px ui-monospace,monospace"></div>
     <div class="field"><label for="np1">New master password</label><input id="np1" type="password" autocomplete="new-password"><div class="meter"><i id="meter"></i></div><span class="hint" id="pwhint">At least 12 characters.</span></div>
     <div class="field"><label for="np2">Type it again</label><input id="np2" type="password" autocomplete="new-password"></div>
     <p class="err" id="err"></p>
     <div class="btn-row"><button class="btn primary wide" id="go">Unlock and set password</button><button class="btn wide" id="back">Back</button></div>`,
-
-  home: async () => {
-    const h = UI.health = await V.health().catch(() => null);
-    const bio = await C.bioAvailable(), name = (A.who()?.name || '').split(' ')[0];
-    const hour = new Date().getHours(), greet = hour < 12 ? 'Good morning' : hour < 17 ? 'Good afternoon' : 'Good evening';
-    const rows = [
-      [true, ICON.lock, 'Vault encrypted', `AES-256-GCM · Argon2id key (${h?.kdf?.memMiB ?? 64} MB)`],
-      [!!h?.recoveryConfirmed, ICON.key, 'Recovery key', h?.recoveryConfirmed ? `Confirmed ${when(h.recoveryConfirmed)}` : 'Not confirmed yet'],
-      [!!h?.passkeys?.length, ICON.face, `${C.bioName()}`, h?.passkeys?.length ? h.passkeys.map((p) => p.device).join(', ') : bio ? 'Not set up — tap to turn on' : 'Not available in this browser'],
-      [!!h?.lastBackup, ICON.history, 'Backups', h?.lastBackup ? `${h.backups} kept · last ${when(h.lastBackup)}` : 'None yet'],
-      [true, ICON.cloud, 'OneDrive access', 'Only OneDrive › Apps › MyFyn'],
-    ];
-    const bad = V.damaged();
-    return `
-    <h1>${greet}${name ? `, ${esc(name)}` : ''}</h1>
-    ${bad.length ? `<div class="card" style="border-color:var(--red)"><b class="bad">Some data couldn't be opened</b><p class="small" style="margin:6px 0 10px">${bad.map(esc).join(', ')} — damaged or missing in OneDrive. Nothing has been overwritten. Restore a backup to fix it.</p><button class="btn wide" data-go="security">Go to backups</button></div>` : ''}
-    <div class="hero">
-      <small>Net worth</small>
-      <span class="big amt">—</span>
-      <span class="pill">${ICON.shield} Encrypted vault ready</span>
-    </div>
-    <p class="small" style="margin:0 2px 18px">Balances appear here once you add accounts. That arrives in phase 2; this phase makes sure everything is stored safely first.</p>
-    <h2>Your vault</h2>
-    <div class="card list">${rows.map(([ok, ic, t, s], i) => `<button class="row" data-go="${i === 2 && !ok && bio ? 'addbio' : 'security'}"><span class="ic ${ok ? 'ok' : 'warn'}">${ok ? ICON.check : ic}</span><span><b>${t}</b><span class="s">${esc(s)}</span></span><span class="end">${ICON.chev}</span></button>`).join('')}</div>
-    <h2>Coming next</h2>
-    <div class="card"><p class="small" style="margin:0">Phase 2: accounts, ledger, currencies, cards, loans, budgets, goals and the full dashboard.</p></div>`;
-  },
 
   security: async () => {
     const h = UI.health = await V.health();
@@ -230,6 +224,7 @@ const SCREENS = {
       <button class="row" data-act="lock"><span class="ic">${ICON.lock}</span><span><b>Lock now</b><span class="s">Clears every key from memory</span></span><span class="end">${ICON.chev}</span></button>
       <button class="row" data-act="pw"><span class="ic">${ICON.key}</span><span><b>Change master password</b><span class="s">Your data is not re-encrypted; only the lock changes</span></span><span class="end">${ICON.chev}</span></button>
       <button class="row" data-act="rk-check"><span class="ic ${h.recoveryConfirmed ? 'ok' : 'warn'}">${ICON.check}</span><span><b>Check recovery key</b><span class="s">${h.recoveryConfirmed ? `Last confirmed ${when(h.recoveryConfirmed)}` : 'Not confirmed'}</span></span><span class="end">${ICON.chev}</span></button>
+      <button class="row" data-act="rk-hint"><span class="ic">${ICON.history}</span><span><b>Recovery key reminder</b><span class="s">${esc(recoveryHint())}</span></span><span class="end">${ICON.chev}</span></button>
       <button class="row" data-act="rk-new"><span class="ic">${ICON.key}</span><span><b>Make a new recovery key</b><span class="s">The old key stops working</span></span><span class="end">${ICON.chev}</span></button>
     </div>
     <h2>${C.bioName()}</h2>
@@ -271,7 +266,7 @@ const SCREENS = {
       <div class="field"><label>Hide amounts when opening</label>${seg('hideAmounts', [['false', 'Show'], ['true', 'Hide']])}</div>
       <div class="field"><label>Lock after</label>${seg('lockMinutes', [['1', '1 min'], ['5', '5 min'], ['10', '10 min'], ['15', '15 min']])}</div>
     </div>
-    <p class="small" style="text-align:center">MyFyn ${CONFIG.version} · phase 1</p>`;
+    <p class="small" style="text-align:center">MyFyn ${CONFIG.version} · phase 2</p>`;
   },
 };
 
@@ -344,12 +339,6 @@ const BIND = {
       }, 'recover');
     });
   },
-  home() {
-    view.querySelectorAll('[data-go]').forEach((b) => b.addEventListener('click', async () => {
-      if (b.dataset.go === 'addbio') return actions['bio-add']();
-      show(b.dataset.go);
-    }));
-  },
   security() {
     view.querySelectorAll('[data-act]').forEach((b) => b.addEventListener('click', () => actions[b.dataset.act]?.(b)));
   },
@@ -369,6 +358,8 @@ const BIND = {
     view.querySelectorAll('select').forEach((s) => s.addEventListener('change', () => save(s.id, s.value)));
   },
 };
+
+const FIN = installFinance({ V, show, openSheet, closeSheet, toast, esc, ICON, ask, UI, who: A.who, back, roll });
 
 async function busy(text, fn, back) {
   UI.busy = true;
@@ -444,6 +435,18 @@ const actions = {
       $('#do', b).addEventListener('click', async () => {
         try { if (await V.verifyRecoveryKey($('#k', b).value)) { closeSheet(); toast('Recovery key is correct'); show('security'); } else $('#kerr', b).textContent = 'That key does not match this vault.'; }
         catch (e) { $('#kerr', b).textContent = e.message; }
+      });
+    });
+  },
+  'rk-hint'() {
+    openSheet(`<h2>Recovery key reminder</h2><p class="lead">Shown whenever MyFyn asks for your recovery key. Say <b>where</b> it is, never the key itself.</p>
+      <div class="field"><input id="h" maxlength="140" value="${esc(recoveryHint())}"></div><p class="err" id="herr"></p>
+      <div class="btn-row"><button class="btn primary wide" id="do">Save</button><button class="btn wide" id="x">Cancel</button></div>`, (b) => {
+      $('#x', b).addEventListener('click', closeSheet);
+      $('#do', b).addEventListener('click', async () => {
+        const v = $('#h', b).value.trim();
+        if (C.normaliseRecoveryKey(v) || /[0-9A-Z]{4}-[0-9A-Z]{4}-[0-9A-Z]{4}/i.test(v)) { $('#herr', b).textContent = 'That looks like the key itself — write only where it is kept.'; return; }
+        try { await V.setRecoveryHint(v); closeSheet(); toast('Reminder saved'); show('security'); } catch (e) { $('#herr', b).textContent = e.message; }
       });
     });
   },

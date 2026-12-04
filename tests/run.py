@@ -78,11 +78,15 @@ def new_page(browser, name, errors, intro=False):
     ctx.add_init_script(INIT if not intro else INIT.replace("sessionStorage.setItem('myfyn.intro', '1');", ''))
     ctx.route('https://graph.microsoft.com/**', graph)
     ctx.route('https://dl.files.1drv.com/**', download)
+    ctx.route('https://cdn.jsdelivr.net/npm/@fawazahmed0/**', lambda r: r.fulfill(json={'date': '2026-12-04', 'aed': {'inr': 23.0, 'usd': 0.2723, 'eur': 0.25, 'gbp': 0.21, 'sar': 1.02, 'qar': 0.99, 'omr': 0.1048, 'kwd': 0.0835, 'bhd': 0.1026}}, headers={'Access-Control-Allow-Origin': '*'}))
     pg = ctx.new_page()
     pg.on('pageerror', lambda e: errors.append(f'{name}: {e}'))
     pg.on('console', lambda m: m.type == 'error' and errors.append(f'{name} console: {m.text}'))
     pg.goto(f'http://localhost:{PORT}/')
     return ctx, pg
+
+def nav(pg, name):
+    pg.click('.tab[data-go=more]'); pg.wait_for_selector(f'.row[data-go={name}]'); pg.click(f'.row[data-go={name}]'); pg.wait_for_timeout(400)
 
 def toast(pg):
     return pg.inner_text('#toast')
@@ -130,7 +134,7 @@ def main():
             ok('browser storage holds no token, key or data', set(store['ls']) <= {'myfyn.clientId', 'myfyn.seen'} and set(store['ss']) <= {'myfyn.intro'}, store)
 
             # ---------- settings save
-            A.click('.tab[data-go=settings]'); A.wait_for_selector('#primaryCurrency')
+            nav(A, 'settings'); A.wait_for_selector('#primaryCurrency')
             A.select_option('#primaryCurrency', 'INR'); A.wait_for_timeout(1200)
             ok('a setting saves (status shows Saved)', 'saved' in A.get_attribute('#status', 'class'))
             A.click('.seg[data-key=numberFormat] button[data-v=indian]'); A.wait_for_timeout(1000)
@@ -141,34 +145,34 @@ def main():
             A.fill('#pw', 'wrong password here'); A.click('#go'); A.wait_for_timeout(1500)
             ok('wrong master password is refused', 'Wrong master password' in A.inner_text('#err'))
             A.fill('#pw', PW); A.click('#go'); A.wait_for_selector('.hero', timeout=10000)
-            A.click('.tab[data-go=settings]'); A.wait_for_selector('#primaryCurrency')
+            nav(A, 'settings'); A.wait_for_selector('#primaryCurrency')
             ok('settings come back after unlock (decrypted from OneDrive)', A.input_value('#primaryCurrency') == 'INR')
 
             # ---------- device B: same OneDrive, concurrent edits
             ctxB, B = new_page(b, 'B', errors)
             B.wait_for_selector('#pw', timeout=8000)
             B.fill('#pw', PW); B.click('#go'); B.wait_for_selector('.hero', timeout=10000)
-            B.click('.tab[data-go=settings]'); B.wait_for_selector('#secondaryCurrency')
+            nav(B, 'settings'); B.wait_for_selector('#secondaryCurrency')
             B.select_option('#secondaryCurrency', 'USD'); B.wait_for_timeout(1200)
             # A is now one version behind; it changes a different setting
             A.click('.seg[data-key=theme] button[data-v=light]'); A.wait_for_timeout(2000)
             ok('stale device merged instead of overwriting', 'Merged' in toast(A) or 'saved' in A.get_attribute('#status', 'class'), toast(A))
             B.click('#lockBtn'); B.fill('#pw', PW); B.click('#go'); B.wait_for_selector('.hero', timeout=10000)
-            B.click('.tab[data-go=settings]'); B.wait_for_selector('#secondaryCurrency')
+            nav(B, 'settings'); B.wait_for_selector('#secondaryCurrency')
             ok('both devices\' changes survive the conflict', B.input_value('#secondaryCurrency') == 'USD' and B.get_attribute('.seg[data-key=theme] button[data-v=light]', 'aria-pressed') == 'true')
 
             # ---------- backup + restore
-            A.click('.tab[data-go=security]'); A.wait_for_selector('[data-act=backup]')
+            nav(A, 'security'); A.wait_for_selector('[data-act=backup]')
             A.click('[data-act=backup]'); A.wait_for_timeout(1500)
             nb = len([n for n in FILES if n.startswith('backups/')])
             ok('manual backup added', nb >= 2, nb)
-            A.click('.tab[data-go=settings]'); A.wait_for_selector('#primaryCurrency')
+            nav(A, 'settings'); A.wait_for_selector('#primaryCurrency')
             A.select_option('#primaryCurrency', 'GBP'); A.wait_for_timeout(1200)
-            A.click('.tab[data-go=security]'); A.wait_for_selector('[data-act=restore]')
+            nav(A, 'security'); A.wait_for_selector('[data-act=restore]')
             A.click('[data-act=restore] >> nth=0'); A.wait_for_selector('#do', timeout=6000)
             ok('backup passes its integrity check', 'Integrity check passed' in A.inner_text('#sheetBody'))
             A.click('#do'); A.wait_for_timeout(2500)
-            A.click('.tab[data-go=settings]'); A.wait_for_selector('#primaryCurrency')
+            nav(A, 'settings'); A.wait_for_selector('#primaryCurrency')
             ok('restore brings the backed-up value back', A.input_value('#primaryCurrency') == 'INR', A.input_value('#primaryCurrency'))
             ok('a safety backup was taken before restoring', len([n for n in FILES if n.startswith('backups/')]) >= nb + 1)
 
@@ -176,13 +180,13 @@ def main():
             bk = sorted(n for n in FILES if n.startswith('backups/'))[0]
             env = json.loads(FILES[bk]['body']); ct = bytearray(base64.b64decode(env['ct'])); ct[10] ^= 1; env['ct'] = base64.b64encode(bytes(ct)).decode()
             FILES[bk]['body'] = json.dumps(env)
-            A.click('.tab[data-go=security]'); A.wait_for_selector('[data-act=restore]')
+            nav(A, 'security'); A.wait_for_selector('[data-act=restore]')
             A.click(f'[data-name="{bk.split("/")[1]}"]'); A.wait_for_timeout(1500)
             ok('a tampered backup is rejected, nothing restored', 'damaged or was changed' in A.inner_text('#sheetBody'))
             A.keyboard.press('Escape'); A.wait_for_timeout(400)
 
             # ---------- offline save is refused, not silently lost
-            A.click('.tab[data-go=settings]'); A.wait_for_selector('#primaryCurrency')
+            nav(A, 'settings'); A.wait_for_selector('#primaryCurrency')
             ctxA.set_offline(True)
             A.select_option('#primaryCurrency', 'EUR'); A.wait_for_timeout(1200)
             ok('offline change is flagged as not saved', 'offline' in A.get_attribute('#status', 'class') or 'offline' in toast(A).lower(), A.inner_text('#status') + ' / ' + toast(A))
@@ -201,13 +205,13 @@ def main():
             ok('new password works', Cp.is_visible('.hero'))
 
             # ---------- change password from Security
-            Cp.click('.tab[data-go=security]'); Cp.wait_for_selector('[data-act=pw]'); Cp.click('[data-act=pw]')
+            nav(Cp, 'security'); Cp.wait_for_selector('[data-act=pw]'); Cp.click('[data-act=pw]')
             Cp.fill('#cp', 'not it at all!!'); Cp.fill('#n1', PW); Cp.fill('#n2', PW); Cp.click('#do'); Cp.wait_for_timeout(1500)
             ok('change password needs the current one', 'current master password is wrong' in Cp.inner_text('#perr'))
             Cp.fill('#cp', NEWPW); Cp.click('#do'); Cp.wait_for_timeout(2500)
             Cp.click('#lockBtn'); Cp.fill('#pw', PW); Cp.click('#go'); Cp.wait_for_selector('.hero', timeout=10000)
             ok('changed password unlocks', Cp.is_visible('.hero'))
-            Cp.click('.tab[data-go=security]'); Cp.wait_for_selector('[data-act=lock]')
+            nav(Cp, 'security'); Cp.wait_for_selector('[data-act=lock]')
             log = Cp.inner_text('main')
             ok('security activity is logged', 'Master password changed' in log and 'Restored the backup' in log)
             Cp.screenshot(path='/tmp/myfyn_security.png', full_page=True)
