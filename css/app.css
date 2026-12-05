@@ -156,14 +156,7 @@ button.row:hover { background: var(--surface-2); }
 .seg { background: var(--surface); border: 1px solid var(--line); border-radius: 16px; }
 
 /* ---------- quick PIN ---------- */
-#pinlock { position: fixed; inset: 0; z-index: 80; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; padding: 24px; background: var(--glow-bg); background-color: var(--bg); }
-#pinlock .pl-mark { height: 44px; width: auto; margin-bottom: 4px; }
-#pinlock h2 { margin: 0; }
-.pl-dots { display: flex; gap: 16px; height: 18px; } .pl-dots i { width: 14px; height: 14px; border-radius: 50%; border: 2px solid var(--soft); transition: background .12s, transform .12s; } .pl-dots i.on { background: var(--amber); border-color: var(--amber); transform: scale(1.15); }
-.pl-pad { display: grid; grid-template-columns: repeat(3, 74px); gap: 14px; margin: 8px 0; }
-.pl-k { width: 74px; height: 74px; border-radius: 50%; font-size: 26px; font-weight: 600; background: var(--surface-2); color: var(--ink); transition: transform .12s, background .12s; } .pl-k:active { transform: scale(.9); background: var(--surface); }
 #pinlock.shake .pl-dots { animation: shk .35s; } @keyframes shk { 25% { transform: translateX(-10px); } 75% { transform: translateX(10px); } }
-#pinlock .err { min-height: 1.3em; margin: 0; }
 .pin-in { text-align: center; font-size: 28px; letter-spacing: .5em; }
 
 /* ---------- Mac / desktop layout ---------- */
@@ -272,12 +265,50 @@ button.row:hover { background: var(--surface-2); }
 .keyform { display: none; } body.needs-key .keyform { display: block; } body.needs-key .opening { display: none; } .opening { gap: 10px; }
 
 /* app lock */
-#pinlock form { margin: 0; } #pinlock .pin-in { width: 230px; padding: 10px; border-radius: 14px; border: 1px solid var(--line, #3334); background: var(--surface-2); color: var(--ink); }
 #pinlock .pl-user { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
-#pinlock.shake .pin-in { animation: shk .35s; }
 /* no zooming: the app is laid out for the screen it is on */
 html, body { touch-action: pan-x pan-y; -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
 input, select, textarea { font-size: max(16px, 1em); } /* iPhone zooms into fields under 16px */
 label.btn { cursor: pointer; text-align: center; }
 input.filled, select.filled { box-shadow: 0 0 0 2px var(--amber) inset; }
 .hero .also-amt { display: block; margin: 2px 0 10px; font-size: 17px; color: var(--muted); } .hero .also-amt b { color: var(--ink); font-weight: 600; }
+
+/* ---------- Phone: the dock stays put (0.10.0) ----------
+   On iPhone a fixed bar drifts while the page bounces or the address bar changes size. Below 900px the page itself no
+   longer scrolls: the app fills the screen exactly and only the content area (#view) scrolls, so the dock never moves. */
+@media (max-width: 899.98px) {
+  html, body { height: 100%; overflow: hidden; overscroll-behavior: none; }
+  body { position: fixed; inset: 0; width: 100%; }
+  .app { height: 100%; height: 100dvh; min-height: 0; overflow: hidden; }
+  .top { position: relative; flex: none; }
+  .view { flex: 1 1 auto; min-height: 0; overflow-y: auto; overflow-x: hidden; -webkit-overflow-scrolling: touch; overscroll-behavior-y: contain; }
+  .tabs { transform: translate3d(-50%, 0, 0); will-change: transform; }
+}
+/* Debt check card (0.10.0) */
+.debt .dlist { display: grid; gap: 2px; margin: 6px 0 4px; }
+.debt .dl { display: flex; justify-content: space-between; align-items: baseline; gap: 14px; padding: 8px 0; border-top: 1px solid var(--line); font-size: 14.5px; }
+.debt .dl:first-child { border-top: 0; }
+.debt .dl > span:first-child { color: var(--soft); min-width: 0; }
+.debt .dl > span:last-child { white-space: nowrap; font-weight: 600; font-variant-numeric: tabular-nums; }
+.debt .dl .bad { color: var(--red); } .debt .dl .ok { color: var(--emerald-2); }
+.debt .dl[role=button] { cursor: pointer; }
+
+/* ---------- Lock screen (0.10.0): compact and centred, 4 dots, round keys sized to the screen ---------- */
+#pinlock { position: fixed; inset: 0; z-index: 80; display: grid; place-items: center; overflow-y: auto; padding: max(16px, var(--safe-t)) 20px max(16px, var(--safe-b)); background: var(--glow-bg); background-color: var(--bg); --k: clamp(54px, 8.6vh, 70px); }
+#pinlock .pl-box { display: flex; flex-direction: column; align-items: center; gap: clamp(8px, 1.6vh, 14px); width: min(300px, 100%); }
+#pinlock .pl-mark { height: 30px; width: auto; }
+#pinlock h2 { margin: 0; font-size: 19px; font-weight: 600; }
+#pinlock form { margin: 0; position: relative; }
+#pinlock .pl-dots { display: flex; gap: 20px; padding: 10px 18px; cursor: text; }
+#pinlock .pl-dots i { width: 13px; height: 13px; border-radius: 50%; border: 1.8px solid var(--soft); transition: background .12s, transform .12s, border-color .12s; }
+#pinlock .pl-dots i.on { background: var(--amber); border-color: var(--amber); transform: scale(1.1); }
+#pinlock .pl-hidden { position: absolute; left: 0; top: 0; width: 100%; height: 100%; opacity: 0; font-size: 16px; border: 0; padding: 0; background: transparent; color: transparent; caret-color: transparent; pointer-events: none; }
+#pinlock .pl-user { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
+#pinlock .err { min-height: 1.3em; margin: 0; font-size: 14px; text-align: center; }
+#pinlock .pl-pad { display: grid; grid-template-columns: repeat(3, var(--k)); gap: clamp(10px, 1.8vh, 16px) 24px; justify-content: center; }
+#pinlock .pl-k { width: var(--k); height: var(--k); border-radius: 50%; display: grid; place-items: center; font-size: calc(var(--k) * .38); font-weight: 500; background: var(--surface-2); color: var(--ink); transition: transform .12s, background .12s; }
+#pinlock .pl-k:active { transform: scale(.92); background: var(--surface); }
+#pinlock .pl-fn { background: transparent; color: var(--soft); }
+#pinlock .pl-fn svg { width: 28px; height: 28px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+#pinlock .link { margin-top: 2px; }
+#pinlock.shake .pl-dots { animation: shk .35s; }

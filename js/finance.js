@@ -6,6 +6,9 @@ import * as SEC from './sections.js';
 import * as AI from './ai.js';
 import * as G from './gmail.js';
 import * as Q from './quick.js';
+import * as AU from './auth.js';
+import * as GL from './goldlink.js';
+import * as RL from './renolink.js';
 
 const COUNTRIES = { AE: 'UAE', IN: 'India', OT: 'Other' };
 const TYPE_ICON = { expense: '↗', income: '↙', transfer: '⇄', 'card-payment': '▭', 'loan-payment': '⌂', lend: '→', borrow: '←', refund: '↺', company: '◷', adjustment: '±' };
@@ -83,8 +86,45 @@ export function install(ctx) {
   // ------------------------------------------------------------------ screens
   const S = {}, B = {};
 
+  // ------------------------------------------------------------------ debt check (0.10.0)
+  // Money you have (accounts + gold from My Gold) against everything you owe (cards, loans, money you owe, and what is
+  // still to pay on the renovation in Reno App). Gold counts in All; the renovation counts in All and India.
+  const links = () => V.records('links') || {};
+  function debtParts(D, nw) {
+    const lk = links(), conv = (v, c) => (v == null ? null : M.convert(M.toMinor(Number(v).toFixed(M.dp(c)), c), c, D.rep, D.rates));
+    const gold = F.country === 'all' && lk.gold?.value ? (() => { const c = lk.gold.value[D.rep] != null ? D.rep : Object.keys(lk.gold.value)[0]; return c ? conv(lk.gold.value[c], c) : null; })() : null;
+    const reno = (F.country === 'all' || F.country === 'IN') && lk.reno ? conv(lk.reno.remaining, lk.reno.cur || 'INR') : null;
+    const have = nw.cash + nw.savings + nw.owed + (gold || 0), owe = nw.cards + nw.loans + (reno || 0);
+    return { gold, reno, have, owe, left: owe - have };
+  }
+  function debtCard(D, nw) {
+    const p = debtParts(D, nw), lk = links(), granted = AU.goldGranted();
+    const line = (l, v, cls = '', go = '') => `<div class="dl"${go ? ` data-go="${go}" role="button"` : ''}><span>${esc(l)}</span><span class="${cls}">${v == null ? '<span class="small">not linked</span>' : money(v, D.rep)}</span></div>`;
+    const head = p.left > 0 ? `<b class="bad amt">${esc(M.fmt(p.left, D.rep))}</b><span class="small"> debt left after using everything you have</span>` : `<b class="ok amt">${esc(M.fmt(-p.left, D.rep))}</b><span class="small"> left over after clearing all debt</span>`;
+    const linkNote = !granted ? '<p class="small">Link My Gold and Reno App so gold counts as money you have and the renovation still to pay counts as debt.</p><div class="btn-row"><button class="btn sm primary" id="lkconn">Link My Gold & Reno App</button></div>'
+      : `<p class="small" id="lkmsg">${esc([lk.gold?.at ? `Gold ${when(lk.gold.at)}` : '', lk.reno?.at ? `Renovation ${when(lk.reno.at)}` : ''].filter(Boolean).join(' · ') || 'Reading My Gold and Reno App…')}${lk.gold && !lk.gold.value ? ' · update My Gold to share its value' : ''}</p>`;
+    return `<div class="card pad debt"><div class="gh"><b>Debt check${F.country !== 'all' ? ` · ${COUNTRIES[F.country]}` : ''}</b><button class="link small" id="lkre" ${granted ? '' : 'hidden'}>Refresh</button></div>
+      <p style="margin:4px 0 8px">${head}</p>
+      <div class="dlist">${line('Bank, cash & savings', nw.cash + nw.savings, '', 'accounts')}${nw.owed ? line('Owed to you', nw.owed, '', 'accounts') : ''}${F.country === 'all' ? line('Gold (My Gold, today)', p.gold, 'ok') : ''}
+      ${line('Credit cards', nw.cards, 'bad', 'accounts')}${line('Loans & money you owe', nw.loans, 'bad', 'accounts')}${F.country !== 'AE' ? line(`Renovation still to pay${lk.reno ? ` (of ${M.fmt(M.toMinor(String(lk.reno.budget), 'INR'), 'INR', { short: true })})` : ''}`, p.reno, 'bad') : ''}</div>${linkNote}</div>`;
+  }
+  async function refreshLinks(force) {
+    if (!AU.goldGranted()) return false;
+    const lk = links(); if (!force && Date.now() - (F.linkAt || 0) < 30 * 60e3) return false; F.linkAt = Date.now();
+    const out = {}, errs = [];
+    try { const s = await GL.fetchSummary(); if (Object.keys(s.value).length) out.gold = { value: s.value, at: today, src: s.updated }; else out.gold = { value: null, at: today }; } catch (e) { errs.push(`My Gold: ${e.message}`); }
+    try { const r = await RL.fetchReno(); out.reno = { ...r, at: today }; } catch (e) { errs.push(`Reno App: ${e.message}`); }
+    const same = JSON.stringify({ g: lk.gold?.value, r: lk.reno?.remaining, b: lk.reno?.budget }) === JSON.stringify({ g: out.gold?.value ?? lk.gold?.value, r: out.reno?.remaining ?? lk.reno?.remaining, b: out.reno?.budget ?? lk.reno?.budget });
+    if (!same || (out.gold && lk.gold?.at !== today) || (out.reno && lk.reno?.at !== today)) await V.mutate('links', (r) => { if (out.gold) r.gold = out.gold; if (out.reno) r.reno = out.reno; });
+    if (errs.length) F.linkErr = errs.join(' · '); else F.linkErr = '';
+    return true;
+  }
+  const today = M.todayISO();
+  const when = (d) => (d === M.todayISO() ? 'updated today' : `updated ${d}`);
   S.home = async () => {
     await ready(); const D = load();
+    // A country view shows its own currency: India in INR, UAE in AED (the other one is the small ≈ figure).
+    if (F.country === 'IN' || F.country === 'AE') { const own = F.country === 'IN' ? 'INR' : 'AED'; if (own !== D.rep) { D.sec = D.rep; D.rep = own; } else if (D.sec === own) D.sec = own === 'INR' ? 'AED' : 'INR'; }
     const bad = V.damaged();
     const fa = countryOK(D);
     const nw = L.netWorth(D.acc, D.bal, D.rep, D.rates, fa);
@@ -137,6 +177,7 @@ export function install(ctx) {
       ${nw.owed ? `<button class="tile" data-go="accounts"><small>Owed to you</small><b>${money(nw.owed, D.rep, { short: true })}</b></button>` : ''}
       ${nw.savings ? `<button class="tile" data-go="accounts"><small>Savings & deposits</small><b>${money(nw.savings, D.rep, { short: true })}</b></button>` : ''}
     </div>
+    ${debtCard(D, nw)}
     ${(() => {
       const fresh = Object.values(V.records('inbox')).filter((x) => x.status === 'new').length, cid = st.gmailClientId;
       if (cid && !G.connected()) return `<div class="card gmail-nudge"><span class="small">${fresh ? `${fresh} suggestion${fresh > 1 ? 's' : ''} from Gmail waiting. ` : ''}Gmail isn't connected, so new bills and spending aren't being picked up.</span><span class="btn-row"><button class="btn sm primary" id="gmRe">Reconnect Gmail</button>${fresh ? '<button class="btn sm" data-go="inbox">Open inbox</button>' : ''}</span></div>`;
@@ -162,6 +203,10 @@ export function install(ctx) {
       });
     });
     bindSeg(root, 'country', (v) => { F.country = v; show('home'); });
+    root.querySelector('#lkconn')?.addEventListener('click', async () => { try { sessionStorage.setItem('myfyn.back', 'home'); await AU.signIn({ extra: 'Files.Read' }); } catch (e) { toast(e.message); } });
+    const lkRun = async (force) => { const m = root.querySelector('#lkmsg'); if (force && m) m.textContent = 'Reading My Gold and Reno App…'; try { const changed = await refreshLinks(force); if (F.linkErr) { if (m) m.textContent = F.linkErr; if (force) toast(F.linkErr); } else if (changed && root.isConnected) show('home', {}, { push: false }); } catch (e) { if (m) m.textContent = e.message; } };
+    root.querySelector('#lkre')?.addEventListener('click', () => { F.linkAt = 0; lkRun(true); });
+    if (AU.goldGranted() && Date.now() - (F.linkAt || 0) > 30 * 60e3) lkRun(false);
     root.querySelectorAll('[data-go]').forEach((b) => b.addEventListener('click', () => show(b.dataset.go)));
     root.querySelectorAll('[data-due]').forEach((b) => b.addEventListener('click', () => show(b.dataset.due, { id: b.dataset.id })));
     root.querySelectorAll('[data-acct]').forEach((b) => b.addEventListener('click', () => show('account', { id: b.dataset.acct })));

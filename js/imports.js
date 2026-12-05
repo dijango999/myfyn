@@ -6,6 +6,8 @@ import * as M from './money.js';
 import * as P from './parse.js';
 import * as G from './gmail.js';
 import { makeKit, uid, today, when, tone } from './lifekit.js';
+import * as ST from './statement.js';
+import * as AI from './ai.js';
 
 const FAMILY = { groceries: 'Groceries', dining: 'Restaurants', utilities: 'Utilities', telecom: 'Internet & mobile', subscriptions: 'Subscriptions', insurance: 'Insurance', education: 'Education', salary: 'Salary', health: 'Medical', shopping: 'Shopping', transport: 'Travel' };
 const BILL_CAT = { electricity: 'electricity', telecom: 'telecom', subscription: 'subscription', insurance: 'insurance', education: 'education', other: 'other' };
@@ -13,7 +15,7 @@ const BILL_CAT = { electricity: 'electricity', telecom: 'telecom', subscription:
 export function install(ctx, fin, life) {
   const { V, show, openSheet, closeSheet, toast, esc, ICON, ask } = ctx;
   const { form } = makeKit({ openSheet, closeSheet, esc });
-  const S = {}, B = {}, U = { text: '', acct: '', map: null, header: 0, mf: false, rows: null, res: null };
+  const S = {}, B = {}, U = { text: '', acct: '', map: null, header: 0, mf: false, rows: null, res: null, gm: null, gmErr: '', src: '' };
   const crumb = (t) => `<p class="crumb"><button class="link" data-back>‹ ${esc(t)}</button></p>`;
   const nm = (D, id) => D.acc[id]?.name || '?';
   const fmtN = (n, cur) => M.fmt(Math.round(Math.abs(n) * 10 ** M.dp(cur)), cur);
@@ -85,6 +87,58 @@ export function install(ctx, fin, life) {
   }
   const colSel = (id, label, h, v) => `<div class="field"><label for="${id}">${label}</label><select id="${id}"><option value="">—</option>${h.map((x, i) => `<option value="${i}" ${v === i ? 'selected' : ''}>${esc(x || `Column ${i + 1}`)}</option>`).join('')}</select></div>`;
 
+  // ------------------------------------------------------------------ PDF statements and Gmail (0.10.0)
+  const BANK_NAME = Object.fromEntries(G.BANKS.map(([k, n]) => [k, n]));
+  // The account at that bank: a card for a card statement, otherwise a bank account; NRE/NRO picked by the subject.
+  const acctForBank = (D, bank, subject = '') => {
+    if (!bank) return null; const re = G.BANKS.find(([k]) => k === bank)[2];
+    const hits = importable(D).filter(([, a]) => re.test(`${a.institution || ''} ${a.name}`)); if (!hits.length) return null;
+    const card = /card/i.test(subject), nr = (subject.match(/\b(NRE|NRO)\b/i) || [])[1];
+    const score = ([, a]) => ((a.type === 'card') === card ? 2 : 0) + (nr && new RegExp(`\\b${nr}\\b`, 'i').test(a.name) ? 3 : 0);
+    return hits.sort((x, y) => score(y) - score(x))[0][0];
+  };
+  function gmailBlock(D) {
+    if (!G.connected()) return '';
+    const done = new Set(V.settings().stmtDone || []);
+    const list = U.gm ? U.gm.map((m, i) => { const a = acctForBank(D, m.bank, m.subject); return `<div class="row" style="align-items:flex-start"><span class="ic ${done.has(m.id) ? 'ok' : ''}">${done.has(m.id) ? ICON.check : ICON.history}</span><span style="flex:1;min-width:0"><b>${esc(BANK_NAME[m.bank] || m.from.replace(/<.*>/, '').trim() || 'Statement')}</b><span class="s">${esc(m.date)} · ${esc(m.subject)}${a ? ` · ${esc(D.acc[a].name)}` : ''}${done.has(m.id) ? ' · imported' : ''}</span></span><span class="end"><button class="btn sm${done.has(m.id) ? '' : ' primary'}" data-gs="${i}">Import</button></span></div>`; }).join('') : '';
+    return `<div class="card pad"><div class="gh"><b>Statements in Gmail</b><button class="link small" id="gsfind">${U.gm ? 'Check again' : 'Find'}</button></div>
+      <p class="small">${U.gm ? (U.gm.length ? 'Pick one to import. MyFin asks once for each bank\'s PDF password and keeps it encrypted.' : 'No statement emails with a PDF from Emirates NBD, Yes Bank, Citibank, IDFC First or Federal Bank in the last 100 days.') : 'Looks for statement PDFs from Emirates NBD, Yes Bank, Citibank, IDFC First and Federal Bank.'}</p>
+      ${U.gmErr ? `<p class="err">${esc(U.gmErr)}</p>` : ''}${list ? `<div class="list">${list}</div>` : ''}</div>`;
+  }
+  function askPassword(label, wrong) {
+    return new Promise((resolve) => {
+      openSheet(`<h2>Statement password</h2><p class="lead">${esc(label)} is locked. ${wrong ? '<b class="bad">That password did not work.</b> ' : ''}Banks usually use part of your name, date of birth (DDMMYYYY), PAN or customer ID; the email that came with it says which.</p>
+        <div class="field"><label for="spw">PDF password</label><input id="spw" type="password" autocomplete="off" autocapitalize="off" spellcheck="false"></div>
+        <label class="check"><input type="checkbox" id="spk" checked> <span>Remember it for this bank (kept encrypted in your vault)</span></label>
+        <div class="btn-row"><button class="btn primary wide" id="spok">Open statement</button><button class="btn wide" id="spx">Cancel</button></div>`, (b) => {
+        const go = () => { const v = b.querySelector('#spw').value; if (!v) return; const keep = b.querySelector('#spk').checked; closeSheet(); resolve({ pw: v, keep }); };
+        b.querySelector('#spok').addEventListener('click', go);
+        b.querySelector('#spw').addEventListener('keydown', (e) => { if (e.key === 'Enter') go(); });
+        b.querySelector('#spx').addEventListener('click', () => { closeSheet(); resolve(null); });
+        setTimeout(() => b.querySelector('#spw').focus(), 50);
+      });
+    });
+  }
+  /** Opens a statement PDF (asking for its password if needed) and loads its rows into the review. */
+  async function loadPdf(bytes, { label, bank, src }) {
+    const sp = V.settings().stmtPass || {}, saved = sp[`a:${U.acct}`] || (bank ? sp[bank] : null);   // per account, else the bank's
+    let pw = saved, res = null, keep = false, asked = false;
+    for (let tries = 0; tries < 5 && !res; tries++) {
+      try { res = await ST.pdfToCSV(bytes.slice(0), pw, { monthFirst: U.mf }); }
+      catch (er) { if (!(er instanceof ST.PasswordNeeded)) throw er; const got = await askPassword(label, !!pw); if (!got) return false; pw = got.pw; keep = got.keep; asked = true; }
+    }
+    if (!res) throw new Error('That password did not open the statement.');
+    if (asked && keep && pw) { const all = { ...(V.settings().stmtPass || {}) }; all[`a:${U.acct}`] = pw; if (bank) all[bank] = pw; await V.setSetting('stmtPass', all); }
+    if (!res.rows) {
+      const key = await AI.apiKey(V).catch(() => null);
+      if (!key) throw new Error('MyFin could not find transaction lines in that PDF. Download the CSV version from your bank, or add a Gemini key so it can read unusual layouts.');
+      if (!await ask({ title: 'Read with Gemini?', text: 'MyFin could not follow this statement\'s layout. Gemini can read it: its text is sent to Google with account and card numbers hidden. Nothing is saved until you review the rows.', ok: 'Read with Gemini' })) return false;
+      toast('Gemini is reading the statement…');
+      U.text = await AI.readStatement(key, ST.mask(res.lines.join('\n')));
+    } else U.text = res.csv;
+    U.src = src; U.map = null; U.header = null; U.rows = null;
+    return true;
+  }
   S.import = async () => {
     await fin.ready(); const D = fin.load(), accts = importable(D);
     if (!accts.length) return `${crumb('More')}<h1>Import statement</h1><div class="card"><p class="empty">Add a bank account or card first, then import its statement.</p></div>`;
@@ -92,9 +146,10 @@ export function install(ctx, fin, life) {
     let built = null, err = '';
     if (U.text.trim() && U.rows !== false) { try { built = build(D); U.built = built; } catch (e) { err = e.message; } }
     const acc = D.acc[U.acct];
-    const head = `${crumb('More')}<h1>Import statement</h1><p class="lead">Bring in a bank or card statement as a CSV file or pasted text. You review every row before anything is saved. PDF and Excel files are not read; most banks offer a CSV download.</p>
+    const head = `${crumb('More')}<h1>Import statement</h1><p class="lead">Bring in a bank or card statement as a PDF, a CSV file or pasted text. You review every row before anything is saved. PDFs are opened on this device, including ones locked with a password.</p>
+    ${gmailBlock(D)}
     <div class="card pad"><div class="field"><label for="ia">Statement for</label><select id="ia">${accts.map(([id, a]) => `<option value="${esc(id)}" ${id === U.acct ? 'selected' : ''}>${esc(a.name)} (${esc(a.currency)})</option>`).join('')}</select></div>
-    <div class="field"><label for="if">CSV file</label><input id="if" type="file" accept=".csv,.txt,text/csv,text/plain"></div>
+    <div class="field"><label for="if">Statement file (PDF or CSV)</label><input id="if" type="file" accept=".pdf,application/pdf,.csv,.txt,text/csv,text/plain"></div>${U.src ? `<p class="small">Read from ${esc(U.src)}</p>` : ''}
     <div class="field"><label for="it">…or paste the rows (with the header line)</label><textarea id="it" rows="${U.text ? 3 : 6}" spellcheck="false" placeholder="Date,Description,Debit,Credit,Balance">${esc(U.text)}</textarea></div>
     <label class="check"><input type="checkbox" id="imf" ${U.mf ? 'checked' : ''}> <span>Dates are month first (03/12 means 12 March)</span></label>
     <p class="err" id="ierr">${esc(err)}</p><div class="btn-row"><button class="btn primary wide" id="ipre">Review rows</button></div></div>`;
@@ -118,10 +173,26 @@ export function install(ctx, fin, life) {
     const rerun = () => show('import', {}, { push: false });
     root.querySelector('#ia').addEventListener('change', (e) => { U.acct = e.target.value; U.map = null; U.header = null; rerun(); });
     root.querySelector('#imf').addEventListener('change', (e) => { U.mf = e.target.checked; });
+    root.querySelector('#gsfind')?.addEventListener('click', async (e) => { e.target.textContent = 'Looking…'; U.gmErr = ''; try { U.gm = await G.findStatements(); } catch (er) { U.gmErr = er.message; } rerun(); });
+    root.querySelectorAll('[data-gs]').forEach((b) => b.addEventListener('click', async () => {
+      const m = U.gm[+b.dataset.gs], D = fin.load(), a = acctForBank(D, m.bank, m.subject); if (a) U.acct = a;
+      b.disabled = true; b.textContent = 'Opening…'; U.gmErr = '';
+      try {
+        const att = m.att[0], bytes = await G.attachment(m.id, att.id);
+        if (await loadPdf(bytes, { label: `${BANK_NAME[m.bank] || 'This'} statement (${att.name})`, bank: m.bank, src: `${BANK_NAME[m.bank] || 'Gmail'} · ${m.date} · ${att.name}` })) { U.gmMsg = m.id; rerun(); } else { b.disabled = false; b.textContent = 'Import'; }
+      } catch (er) { U.gmErr = er.message; rerun(); }
+    }));
     root.querySelector('#if').addEventListener('change', async (e) => {
       const f = e.target.files[0]; if (!f) return;
-      if (f.size > 4e6) { root.querySelector('#ierr').textContent = 'That file is too large for a statement.'; return; }
-      U.text = await f.text(); U.map = null; U.header = null; rerun();
+      const isPdf = /\.pdf$/i.test(f.name) || f.type === 'application/pdf';
+      if (f.size > (isPdf ? 25e6 : 4e6)) { root.querySelector('#ierr').textContent = 'That file is too large for a statement.'; return; }
+      if (isPdf) {
+        root.querySelector('#ierr').textContent = 'Opening the PDF…';
+        try { const D = fin.load(), a = D.acc[U.acct]; if (await loadPdf(new Uint8Array(await f.arrayBuffer()), { label: f.name, bank: G.bankOf(`${a.institution || ''} ${a.name} ${f.name}`), src: f.name })) rerun(); else root.querySelector('#ierr').textContent = ''; }
+        catch (er) { root.querySelector('#ierr').textContent = er.message; }
+        return;
+      }
+      U.text = await f.text(); U.src = f.name; U.map = null; U.header = null; rerun();
     });
     root.querySelector('#ipre').addEventListener('click', () => { U.text = root.querySelector('#it').value; U.mf = root.querySelector('#imf').checked; U.map = null; U.header = null; rerun(); });
     const built = U.built; if (!U.text.trim() || !built) return;
@@ -152,7 +223,8 @@ export function install(ctx, fin, life) {
         V.log('import', `Imported ${take.length - confirmed} rows into ${acc.name}${confirmed ? `, confirmed ${confirmed} from Gmail` : ''}`);
         const close = parseFloat((root.querySelector('#iclose').value || '').replace(/,/g, ''));
         U.res = { n: take.length - confirmed, confirmed, acct: U.acct, close: Number.isFinite(close) ? close : null, date: built.closingDate || built.to };
-        U.text = ''; U.map = null; U.header = null; U.built = null; show('imported');
+        if (U.gmMsg) { const done = [...new Set([...(V.settings().stmtDone || []), U.gmMsg])].slice(-200); await V.setSetting('stmtDone', done).catch(() => {}); U.gmMsg = null; }
+        U.text = ''; U.src = ''; U.map = null; U.header = null; U.built = null; show('imported');
       } catch (e) { err.textContent = e.message || 'Could not import.'; ev.target.disabled = false; }
     });
   };

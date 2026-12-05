@@ -29,6 +29,8 @@ export async function fetchSummary() {
 export function check(s) {
   if (!s || s.kind !== 'zakat-summary' || s.app !== 'my-gold' || !s.amounts || typeof s.amounts !== 'object') throw new Error('That is not a My Gold Zakat file.');
   const amounts = {}; for (const [c, v] of Object.entries(s.amounts)) if (/^[A-Z]{3}$/.test(c) && Number.isFinite(v) && v >= 0 && v < 1e9) amounts[c] = v;
-  if (!Object.keys(amounts).length) throw new Error('The My Gold Zakat file has no amounts.');
-  return { amounts, zakatDate: String(s.zakatDate || '').slice(0, 10), hijri: String(s.hijri || '').slice(0, 40), updated: String(s.updated || '').slice(0, 25) };
+  if (!Object.keys(amounts).length && !(s.value && Object.keys(s.value).length)) throw new Error('The My Gold Zakat file has no amounts.');
+  // value: what all the gold is worth today (My Gold 1.0.30+). Counted as money you have on Home.
+  const value = {}; if (s.value && typeof s.value === 'object') for (const [c, v] of Object.entries(s.value)) if (/^[A-Z]{3}$/.test(c) && Number.isFinite(v) && v >= 0 && v < 1e11) value[c] = v;
+  return { amounts, value, zakatDate: String(s.zakatDate || '').slice(0, 10), hijri: String(s.hijri || '').slice(0, 40), updated: String(s.updated || '').slice(0, 25) };
 }

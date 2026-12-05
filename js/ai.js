@@ -86,6 +86,19 @@ Use null for anything you cannot see. Today is ${M.todayISO()}.`;
   return { merchant: j.merchant || '', amount: Number.isFinite(amount) && amount > 0 ? amount : null, currency: /^[A-Z]{3}$/.test(j.currency || '') ? j.currency : null, date: /^\d{4}-\d{2}-\d{2}$/.test(j.date || '') ? j.date : null, category: j.category || '', notes: j.notes || '' };
 }
 
+/** Statement text (account numbers already hidden) → CSV "Date,Description,Debit,Credit,Balance" with ISO dates. */
+export async function readStatement(key, text) {
+  const ask = `This is the text of a bank or credit card statement. List every transaction as CSV with exactly this header:
+Date,Description,Debit,Credit,Balance
+Date as YYYY-MM-DD. Debit = money out (or spent on the card), Credit = money in (or a card payment/refund), both positive numbers without
+currency or thousands separators; leave the other one empty. Balance only if the statement shows a running balance. Skip opening/closing
+balance and total lines. Quote descriptions that contain commas. Output only the CSV.`;
+  const out = await generate(key, { contents: [{ role: 'user', parts: [{ text: `STATEMENT TEXT:\n${String(text).slice(0, 60000)}` }, { text: ask }] }], generationConfig: { temperature: 0, maxOutputTokens: 8000 } });
+  const csv = out.replace(/^```(?:csv)?\s*|```\s*$/g, '').trim();
+  if (!/^Date,Description,Debit,Credit,Balance/i.test(csv)) throw new Error('Gemini could not read that statement.');
+  return csv;
+}
+
 /**
  * Reads a vehicle registration card (UAE Mulkiya, Indian RC or similar): one or more photos/PDFs (front and back).
  * Returns { make, model, year, reg, vin, regExp, insuranceExp, fuel, country, name } with null for what is not on the card.

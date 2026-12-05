@@ -10,7 +10,8 @@ import * as D from './drive.js';
 import * as V from './store.js';
 
 const SS = 'myfyn.gm', BACK = 'myfyn.gm.back', ST = 'myfyn.gm.state', CODE = 'myfyn.gm.code', VER = 'myfyn.gm.ver';
-const SCOPE = 'https://www.googleapis.com/auth/gmail.readonly';
+// gmail.send (0.10.0) is used for one thing only: the month-end statement MyFin emails to your own address.
+const SCOPE = 'https://www.googleapis.com/auth/gmail.readonly https://www.googleapis.com/auth/gmail.send';
 const TOKEN_URL = 'https://oauth2.googleapis.com/token';
 const ID_RE = /[\w-]+\.apps\.googleusercontent\.com/;
 const rnd = (n = 12) => [...crypto.getRandomValues(new Uint8Array(n))].map((b) => b.toString(16).padStart(2, '0')).join('');
@@ -95,6 +96,55 @@ async function api(path) {
   if (r.status === 401) { ss.del(SS); throw new Error('Gmail sign-in expired. Tap refresh, or Reconnect Gmail.'); }
   if (!r.ok) throw new Error(`Gmail said ${r.status}.`);
   return r.json();
+}
+async function apiPost(path, body) {
+  const t = await access(); if (!t) throw new Error('Gmail is not connected.');
+  const r = await fetch(`https://gmail.googleapis.com/gmail/v1/users/me/${path}`, { method: 'POST', headers: { Authorization: `Bearer ${t}`, 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+  if (r.status === 401) { ss.del(SS); throw new Error('Gmail sign-in expired. Tap Reconnect Gmail.'); }
+  if (r.status === 403) throw new Error('Gmail has not allowed MyFin to send yet. Tap Reconnect Gmail once and allow sending.');
+  if (!r.ok) throw new Error(`Gmail said ${r.status}.`);
+  return r.json();
+}
+// ------------------------------------------------------------------ bank statements (0.10.0)
+// Statement emails with a PDF attached, from the banks you use. Only the sender, subject, date and attachment name are
+// read until you choose Import; then that one PDF is downloaded and opened on this device.
+export const BANKS = [
+  ['enbd', 'Emirates NBD', /emirates ?nbd|emiratesnbd/i],
+  ['yes', 'Yes Bank', /yes ?bank|yesbank/i],
+  ['citi', 'Citibank', /\bciti(bank|group|corp)?\b|citi\.com/i],
+  ['idfc', 'IDFC First Bank', /idfc/i],
+  ['federal', 'Federal Bank', /federal ?bank|federalbank|fedbank/i],
+];
+export const bankOf = (s) => (BANKS.find(([, , re]) => re.test(s || '')) || [null])[0];
+const STMT_Q = 'newer_than:100d has:attachment filename:pdf (statement OR "e-statement" OR estatement) (from:emiratesnbd OR from:yesbank OR from:citi OR from:citibank OR from:idfcfirstbank OR from:idfcbank OR from:federalbank OR from:federal)';
+/** [{ id, from, subject, date, bank, att: [{ id, name, size }] }] newest first. */
+export async function findStatements({ max = 25 } = {}) {
+  const list = await api(`messages?maxResults=${max}&q=${encodeURIComponent(STMT_Q)}`), out = [];
+  for (const { id } of list.messages || []) {
+    const m = await api(`messages/${id}?format=full`).catch(() => null); if (!m) continue;
+    const hd = Object.fromEntries((m.payload?.headers || []).map((h) => [h.name.toLowerCase(), h.value]));
+    const att = [], walk = (p) => { if (!p) return; if (p.filename && /\.pdf$/i.test(p.filename) && p.body?.attachmentId) att.push({ id: p.body.attachmentId, name: p.filename, size: p.body.size || 0 }); (p.parts || []).forEach(walk); };
+    walk(m.payload); if (!att.length) continue;
+    const d = hd.date ? new Date(hd.date) : null;
+    out.push({ id, from: hd.from || '', subject: hd.subject || '', date: d && !isNaN(d) ? d.toISOString().slice(0, 10) : '', bank: bankOf(`${hd.from} ${hd.subject}`), att });
+  }
+  return out;
+}
+/** One attachment's bytes. */
+export async function attachment(msgId, attId) {
+  const j = await api(`messages/${encodeURIComponent(msgId)}/attachments/${encodeURIComponent(attId)}`);
+  const s = atob(String(j.data || '').replace(/-/g, '+').replace(/_/g, '/'));
+  return Uint8Array.from(s, (c) => c.charCodeAt(0));
+}
+/** Your own Gmail address. */
+export async function myAddress() { return (await api('profile')).emailAddress; }
+/** Sends an HTML email to your own address only (the month-end statement). */
+export async function sendToSelf(subject, html) {
+  const to = await myAddress(); if (!to) throw new Error('Could not find your Gmail address.');
+  const enc = (s) => btoa(unescape(encodeURIComponent(s)));
+  const mime = [`To: ${to}`, `Subject: =?UTF-8?B?${enc(subject)}?=`, 'MIME-Version: 1.0', 'Content-Type: text/html; charset=UTF-8', 'Content-Transfer-Encoding: base64', '', enc(html).replace(/.{76}/g, '$&\r\n')].join('\r\n');
+  const raw = enc(mime).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  await apiPost('messages/send', { raw }); return to;
 }
 const b64 = (d) => { try { const s = atob(d.replace(/-/g, '+').replace(/_/g, '/')); return new TextDecoder().decode(Uint8Array.from(s, (c) => c.charCodeAt(0))); } catch { return ''; } };
 /** Plain text of a Gmail message payload: text/plain if there is one, else text/html with the tags removed. */

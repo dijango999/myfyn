@@ -10,6 +10,7 @@ import * as Dev from './device.js';
 import { install as installLife } from './life.js';
 import { install as installFinance } from './finance.js';
 import * as G from './gmail.js';
+import * as MM from './monthmail.js';
 import * as Comp from './companion.js';
 import * as SEC from './sections.js';
 import { install as installAI } from './ai.js';
@@ -182,19 +183,20 @@ document.addEventListener('visibilitychange', () => {
 let gating = null;
 function lockGate() {
   const lock = V.settings().appLock; if (!lock) return Promise.resolve();
-  return (gating ||= LK.gate({ lock, mark: 'assets/mark.png', onForgot: forgotPasscode }).then(() => { gating = null; armIdle(); }));
+  // A 6-digit passcode from before 0.10.0 still opens MyFin; right after, MyFin asks once for a new 4-digit one.
+  return (gating ||= LK.gate({ lock, mark: 'assets/mark.png', onForgot: forgotPasscode }).then(() => { gating = null; armIdle(); if (LK.lenOf(lock) !== 4 && !sessionStorage.getItem('myfyn.pc4')) { sessionStorage.setItem('myfyn.pc4', '1'); setTimeout(() => passcodeSheet(false, true), 600); } }));
 }
 async function forgotPasscode() {
   if (!await ask({ title: 'Forgot your passcode?', text: 'Sign in to Microsoft again (with your password and two-step check) and then choose a new passcode.', ok: 'Sign out and sign in again' })) return;
   try { localStorage.setItem('myfyn.lockReset', '1'); } catch {}
   await Dev.clear(); await Dev.openClear(); V.lock(); A.signOut({ everywhere: true });
 }
-function passcodeSheet(first = false) {
-  openSheet(`<h2>${first ? 'Choose a new passcode' : V.settings().appLock ? 'Change passcode' : 'Set a passcode'}</h2>
-    <p class="lead">6 digits. MyFin asks for it when it opens and after a minute away, on every device. Bitwarden can save it for you.</p>
+function passcodeSheet(first = false, upgrade = false) {
+  openSheet(`<h2>${upgrade ? 'Choose a 4-digit passcode' : first ? 'Choose a new passcode' : V.settings().appLock ? 'Change passcode' : 'Set a passcode'}</h2>${upgrade ? '<p class="small">Passcodes are now 4 digits. Your 6-digit one keeps working until you save a new one here.</p>' : ''}
+    <p class="lead">4 digits. MyFin asks for it when it opens and after a minute away, on every device. Bitwarden can save it for you.</p>
     <form id="pcf"><input type="text" name="username" autocomplete="username" value="MyFin" hidden>
-    <div class="field"><label for="pc1">New passcode</label><input id="pc1" class="pin-in" type="password" autocomplete="new-password" inputmode="numeric" pattern="[0-9]*" maxlength="6"></div>
-    <div class="field"><label for="pc2">Again</label><input id="pc2" class="pin-in" type="password" autocomplete="new-password" inputmode="numeric" pattern="[0-9]*" maxlength="6"></div>
+    <div class="field"><label for="pc1">New passcode</label><input id="pc1" class="pin-in" type="password" autocomplete="new-password" inputmode="numeric" pattern="[0-9]*" maxlength="4"></div>
+    <div class="field"><label for="pc2">Again</label><input id="pc2" class="pin-in" type="password" autocomplete="new-password" inputmode="numeric" pattern="[0-9]*" maxlength="4"></div>
     <p class="err" id="pcerr" role="alert"></p>
     <div class="btn-row"><button class="btn primary wide" id="pcok" type="submit">Save passcode</button><button class="btn wide" id="pcno" type="button">Cancel</button></div></form>`,
   (b) => {
@@ -203,7 +205,7 @@ function passcodeSheet(first = false) {
     b.querySelector('#pcno').addEventListener('click', closeSheet);
     b.querySelector('#pcok').addEventListener('click', async () => {
       const a = b.querySelector('#pc1').value, c = b.querySelector('#pc2').value, err = b.querySelector('#pcerr');
-      if (!LK.valid(a)) { err.textContent = 'Use exactly 6 digits.'; return; }
+      if (!LK.valid(a)) { err.textContent = 'Use exactly 4 digits.'; return; }
       if (a !== c) { err.textContent = 'The two passcodes are different.'; return; }
       try { await V.setSetting('appLock', await LK.make(a)); UI.settings = V.settings(); closeSheet(); toast('Passcode is on, on all your devices'); if (UI.screen === 'security') show('security'); }
       catch (e) { err.textContent = e.message; }
@@ -230,7 +232,7 @@ async function show(name, params = {}, { push = true } = {}) {
   view.querySelectorAll('.btn, button.row, .seg button, .chip, .tile, .link, .bud').forEach(press);
   if (BIND[name]) BIND[name](params); else (FIN.binds[name] || LIFE.binds[name])?.(view, params);
   enter(view);
-  scrollTo({ top: 0 });
+  scrollTo({ top: 0 }); const vw = document.getElementById('view'); if (vw) vw.scrollTop = 0;
 }
 function back() { const prev = HISTORY.pop(); if (prev) show(prev[0], prev[1], { push: false }); else show('home', {}, { push: false }); }
 function roll(el) {
@@ -370,6 +372,9 @@ const SCREENS = {
       <div class="field"><label>Hide amounts when opening</label>${seg('hideAmounts', [['false', 'Show'], ['true', 'Hide']])}</div>
       <div class="field"><label>Lock after</label>${seg('lockMinutes', [['1', '1 min'], ['5', '5 min'], ['10', '10 min'], ['15', '15 min']])}</div>
     </div>
+    <div class="card"><div class="field"><label>Email me a statement every month</label><div class="seg" data-key="monthMail"><button aria-pressed="${p.monthMail !== false}" data-v="true">On</button><button aria-pressed="${p.monthMail === false}" data-v="false">Off</button></div></div>
+      <p class="small">The first time MyFin opens in a new month, it emails last month's statement to your own Gmail (Gmail must be connected).${p.monthMailDone ? ` Last sent: ${esc(M.monthLabel(p.monthMailDone, { month: 'long' }))}.` : ''}</p>
+      <div class="btn-row"><button class="btn sm" id="mmSend">Send last month's statement now</button></div></div>
     <div class="card"><div class="gh"><span><b>App version</b><span class="small" style="display:block">MyFin ${CONFIG.version}</span></span><button class="btn sm" id="updateApp">Update app</button></div>
       <p class="small" style="margin:8px 0 0">Loads the newest version of MyFin. Your data stays in OneDrive; you unlock again afterwards.</p></div>`;
   },
@@ -462,6 +467,12 @@ const BIND = {
   },
   settings() {
     $("#updateApp")?.addEventListener("click", updateApp);
+    $('#mmSend')?.addEventListener('click', async (e) => {
+      if (!G.connected()) { toast('Connect Gmail first (More › Connected services).'); return; }
+      e.target.disabled = true; e.target.textContent = 'Sending…';
+      try { const to = await MM.maybeSend(V, FIN.api, { force: true }); toast(`Statement for ${M.monthLabel(MM.lastMonth(), { month: 'long' })} sent to ${to}`); show('settings', {}, { push: false }); }
+      catch (er) { toast(er.message); e.target.disabled = false; e.target.textContent = "Send last month's statement now"; }
+    });
     const save = async (key, value) => {
       if (String(UI.settings?.[key]) === String(value)) return;
       try {
@@ -534,6 +545,7 @@ async function afterUnlock(first = false) {
   // Back from Google's sign-in with a code: finish it (keeps Gmail signed in), then check Gmail.
   try { if (await G.finishSignIn()) toast('Gmail connected. It stays signed in.'); } catch (e) { toast(`Gmail: ${e.message}`); }
   if (!V.settings().gmailClientSecret && V.settings().gmailClientId) G.loadFromDrive().catch(() => {});
+  if (G.connected()) MM.maybeSend(V, FIN.api).then((to) => { if (to) toast(`Last month's statement emailed to ${to}`); }).catch((e) => { if (/allowed MyFin to send|Reconnect/.test(e.message)) toast(`Monthly statement: ${e.message}`); });
   if (G.connected()) G.checkInto(V).then((n) => { if (n) { toast(`${n} new from Gmail`); if (['home', 'inbox'].includes(UI.screen)) show(UI.screen, UI.params || {}, { push: false }); } }).catch(() => {});
 }
 

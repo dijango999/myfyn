@@ -63,7 +63,7 @@ export function install(ctx, fin) {
     for (const b of of('bill')) {
       if (b.status === 'cancelled') continue;
       const d = b.status === 'trial' && b.trialEnd ? b.trialEnd : b.due; if (!d) continue;
-      out.push({ screen: 'bill', id: b.id, date: d, label: `${b.nick || b.provider}${b.status === 'trial' ? ' · trial ends' : ''}`, amount: b.amount, cur: b.cur, est: b.fixed === false, auto: b.autopay, every: b.status === 'trial' ? 0 : Number(b.cycle) || 0 });
+      out.push({ screen: 'bill', id: b.id, date: d, label: `${b.nick || b.provider}${b.status === 'trial' ? ' · trial ends' : ''}`, amount: b.amount, cur: b.cur, est: b.fixed === false, auto: b.autopay, every: b.status === 'trial' ? 0 : Number(b.cycle) || 0, lead: Number(b.remindDays) || 0 });
     }
     for (const v of of('vehicle')) if (v.status !== 'sold') for (const x of vehicleDates(v)) out.push({ screen: 'vehicle', id: v.id, ...x });
     for (const f of of('fee')) {
@@ -77,7 +77,7 @@ export function install(ctx, fin) {
   fin.setNotify((D, catName) => {
     const out = [], month = today().slice(0, 7);
     for (const u of dueItems(D)) {
-      const n = daysTo(u.date); if (n > 7) continue;
+      const n = daysTo(u.date); if (n > Math.max(7, u.lead || 0)) continue;
       out.push({ tone: n < 0 ? 'bad' : n <= 2 ? 'warn' : 'info', group: 'Due', title: `${u.label}${u.amount ? ` · ${M.fmt(u.amount, u.cur)}` : ''}`, text: n < 0 ? `Overdue since ${when(u.date)}` : `Due ${when(u.date)}${u.auto ? ' · autopay' : ''}`, go: u.screen, params: { id: u.id } });
     }
     for (const c of L.upcoming(D.acc, D.bal, today(), 7)) out.push({ tone: daysTo(c.date) <= 2 ? 'warn' : 'info', group: 'Due', title: `${c.label} · ${M.fmt(c.amount, c.currency)}`, text: `Due ${when(c.date)}`, go: 'account', params: { id: c.account } });
@@ -180,7 +180,10 @@ export function install(ctx, fin) {
     { k: 'autopay', t: 'chk', label: 'Paid automatically (autopay)' },
     { k: 'link', label: 'Belongs to', t: 'sel', opts: linkOpts() },
     { k: 'acct', label: 'Usually paid from', t: 'sel', opts: [['', '—'], ...acctOpts(D)] },
-    { k: 'ref', label: 'Customer / consumer number', t: 'text', hint: 'Stored encrypted in your vault. Never type a password here.' },
+    { k: 'ref', label: 'Customer / consumer / policy number', t: 'text', hint: 'Stored encrypted in your vault. Never type a password here.' },
+    { k: 'insured', label: 'Who is covered (insurance)', t: 'text', ph: 'e.g. Me, wife, 2 children' },
+    { k: 'cover', label: 'Sum insured (insurance)', t: 'money' },
+    { k: 'remindDays', label: 'Remind me this many days before', t: 'num', hint: 'Insurance: 30 gives time to compare and renew. Leave empty for the usual week.' },
     { k: 'portal', label: 'Official website (optional)', t: 'text', ph: 'https://…' },
     { k: 'notes', label: 'Notes', t: 'text' },
   ];
@@ -193,6 +196,7 @@ export function install(ctx, fin) {
       onSave: async (o) => {
         if (o.portal && !/^https:\/\//i.test(o.portal)) throw new Error('The website must start with https://');
         if (o.cycle != null) o.cycle = Number(o.cycle);
+        if (o.remindDays != null && o.remindDays !== '') { o.remindDays = Math.round(Number(o.remindDays)); if (!(o.remindDays >= 0 && o.remindDays <= 120)) throw new Error('Remind between 0 and 120 days before.'); } else o.remindDays = null;
         await put(id || uid('b'), { ...(cur || {}), ...v, ...o, kind: 'bill', cycle: o.cycle });
         if (after) await after();
         show(id ? 'bill' : 'bills', id ? { id } : {});
@@ -245,6 +249,7 @@ export function install(ctx, fin) {
     <p class="lead">Due dates for utilities, taxes, insurance, rent and subscriptions. Payments you mark here become normal expenses, counted once.</p>
     <div class="tiles"><div class="tile"><small>Overdue</small><b class="${overdue ? 'bad' : ''}">${overdue}</b></div><div class="tile"><small>Due in 30 days</small><b>${money(next30, D.rep, { short: true })}</b></div><div class="tile"><small>Subscriptions / month</small><b>${money(Math.round(subs), D.rep, { short: true })}</b></div></div>
     <div class="btn-row"><button class="btn primary wide" id="add">${ICON.plus} Add bill or subscription</button></div>
+    ${all.some((b) => b.cat === 'insurance') ? '' : '<div class="card pad"><b>Insurance renewals</b><p class="small">Add each yearly policy once: MyFin reminds you a month before it renews and records the premium when you pay.</p><div class="btn-row"><button class="btn sm" data-ins="family">Family health insurance (India)</button><button class="btn sm" data-ins="parents">Parents\' health insurance (India)</button><button class="btn sm" data-ins="other">Other insurance</button></div></div>'}
     ${others.length ? `<h2>Other dates</h2><div class="card list">${others.map(dueRow).join('')}</div>` : ''}
     ${chipRow('grp', [['all', 'All'], ['sub', 'Subs'], ['util', 'Utilities'], ['ren', 'Renewals']], UIs.grp)}
     ${shown.length ? `<div class="card list">${shown.map((b) => `<button class="row" data-due="bill" data-id="${esc(b.id)}" ${b.status === 'cancelled' ? 'style="opacity:.55"' : ''}><span class="ic ${b.status === 'cancelled' ? '' : b.due ? tone(b.due) : ''}">${ICON.history}</span><span><b>${esc(b.nick || b.provider)}</b><span class="s">${esc(BILL_CATS[b.cat]?.[0] || b.cat || '')} · ${b.status === 'cancelled' ? 'Cancelled' : esc(when(b.due))}${b.autopay ? ' · autopay' : ''}${b.fixed === false ? ' · estimate' : ''}${b.status === 'trial' ? ' · trial' : ''}</span></span><span class="end">${b.amount ? money(b.amount, b.cur) : ''}</span></button>`).join('')}</div>` : '<div class="card"><p class="small">Nothing here yet. Add the bills you pay, even ones you pay automatically, to see what is due and what it costs each month.</p></div>'}
@@ -253,6 +258,8 @@ export function install(ctx, fin) {
   B.bills = (root) => {
     root.querySelector('[data-back]').addEventListener('click', () => show('more'));
     root.querySelector('#add').addEventListener('click', () => billSheet());
+    const INS = { family: { provider: '', nick: 'Family health insurance', insured: 'Me and family' }, parents: { provider: '', nick: 'Parents\' health insurance', insured: 'Father and mother' }, other: { provider: '', nick: '' } };
+    root.querySelectorAll('[data-ins]').forEach((b) => b.addEventListener('click', () => billSheet(null, { ...INS[b.dataset.ins], cat: 'insurance', cycle: 12, country: b.dataset.ins === 'other' ? 'AE' : 'IN', cur: b.dataset.ins === 'other' ? 'AED' : 'INR', remindDays: 30, fixed: false })));
     bindDue(root); bindChips(root, 'grp', (v) => { UIs.grp = v; show('bills'); });
     const sug = detect(fin.load());
     root.querySelectorAll('[data-sug]').forEach((b) => b.addEventListener('click', () => { const s = sug[+b.dataset.sug]; billSheet(null, { provider: s.merchant, amount: s.amount, cur: s.cur, cycle: s.cycle, due: s.due, acct: s.acct, country: s.country || 'AE', cat: 'subscription' }); }));

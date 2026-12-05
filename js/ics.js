@@ -50,7 +50,7 @@ export function build(items, { remind = [1], name = 'MyFin reminders', now = new
     L.push('BEGIN:VEVENT', `UID:${uid}`, `DTSTAMP:${st}`, `DTSTART;VALUE=DATE:${day(it.date)}`, `DTEND;VALUE=DATE:${day(nextDay(it.date))}`, `SUMMARY:${escText(it.title)}`, 'TRANSP:TRANSPARENT');
     if (it.note) L.push(`DESCRIPTION:${escText(it.note)}`);
     const r = rrule(it.every); if (r) L.push(`RRULE:${r}`);
-    for (const d of [...new Set(remind)].sort((a, b) => b - a)) L.push('BEGIN:VALARM', 'ACTION:DISPLAY', `DESCRIPTION:${escText(it.title)}`, `TRIGGER:${trigger(d)}`, 'END:VALARM');
+    for (const d of [...new Set([...remind, ...(it.remind > 0 && it.remind <= 120 ? [it.remind] : [])])].sort((a, b) => b - a)) L.push('BEGIN:VALARM', 'ACTION:DISPLAY', `DESCRIPTION:${escText(it.title)}`, `TRIGGER:${trigger(d)}`, 'END:VALARM');
     L.push('END:VEVENT');
   }
   L.push('END:VCALENDAR');

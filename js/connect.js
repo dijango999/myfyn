@@ -59,7 +59,7 @@ export function install(K) {
     const items = [];
     for (const u of K.dueItems(Dt)) {
       if (daysTo(u.date) < -60) continue; // long overdue one-offs only clutter the calendar
-      items.push({ key: `${u.screen}:${u.id}:${u.label}`, date: u.date, title: `${u.label}${u.screen === 'bill' ? ' due' : ''}${amt(u.amount, u.cur)}`, every: u.every || 0, note: 'From MyFin. Open MyFin to mark it paid.' });
+      items.push({ key: `${u.screen}:${u.id}:${u.label}`, date: u.date, title: `${u.label}${u.screen === 'bill' ? ' due' : ''}${amt(u.amount, u.cur)}`, every: u.every || 0, remind: u.lead || 0, note: 'From MyFin. Open MyFin to mark it paid.' });
     }
     for (const u of K.upcoming(Dt)) items.push({ key: `acct:${u.account}:${u.kind}`, date: u.date, title: `${u.label}${amt(u.amount, u.currency)}`, every: ['card', 'emi'].includes(u.kind) ? 1 : 0, note: 'From MyFin.' });
     const z = K.of('zakat').sort((a, b) => (a.date < b.date ? 1 : -1))[0];

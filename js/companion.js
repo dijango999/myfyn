@@ -32,7 +32,7 @@ export async function run({ view, openSheet, closeSheet, toast, esc, ask, intro 
   const people = () => ls.get(K.people, F.DEFAULT_PEOPLE);
   const status = (t, cls = '') => { const s = document.getElementById('status'); if (s) { s.textContent = t; s.className = `status ${cls}`; } };
   document.title = 'MyFin family';
-  const render = (html, bind) => { view.innerHTML = html; bind?.(); window.scrollTo({ top: 0 }); };
+  const render = (html, bind) => { view.innerHTML = html; bind?.(); window.scrollTo({ top: 0 }); view.scrollTop = 0; };
 
   // ---------------------------------------------------------------- pairing confirmation (first open of the link)
   const pending = (() => { try { return JSON.parse(ss.get('myfyn.pair') || 'null'); } catch { return null; } })();
